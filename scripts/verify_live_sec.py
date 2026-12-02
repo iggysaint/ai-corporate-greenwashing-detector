@@ -141,7 +141,7 @@ def verify_ticker(ticker: str = "AAPL") -> None:
                 print(f"    Relevance:    {top.relevance_score:.2f} | Matched: {top.matched_terms[:4]}")
 
         print("\n" + "=" * 65)
-        print("PHASE 6: LLM-ASSISTED CONSISTENCY EVALUATION")
+        print("PHASE 6: RULE-BASED CONSISTENCY EVALUATION")
         print("=" * 65)
         llm_service = LLMService(
             settings=settings,
@@ -152,10 +152,7 @@ def verify_ticker(ticker: str = "AAPL") -> None:
         )
 
         print(f"\nActive Provider Mode: {llm_service.active_provider_mode.upper()}")
-        if llm_service.is_live_llm_available:
-            print(f"Configured Model:     {settings.LLM_MODEL}")
-        else:
-            print("Note: OPENAI_API_KEY is not set. Evaluations are produced using the deterministic rule-based engine.")
+        print("Note: Evaluations are produced by the free, deterministic rule-based engine (no paid AI provider).")
 
         eval_resp = llm_service.evaluate_company_filing(company.ticker)
         eval_summary = eval_resp.summary

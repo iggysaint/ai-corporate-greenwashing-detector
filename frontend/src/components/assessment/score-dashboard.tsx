@@ -64,7 +64,6 @@ export function ScoreDashboard({ data }: { data: EsgScoreBreakdown }) {
     social: data.social_score,
     governance: data.governance_score,
   };
-  const totalEvaluations = data.rule_based_evaluations + data.llm_evaluations;
 
   return (
     <div className="space-y-6">
@@ -151,17 +150,14 @@ export function ScoreDashboard({ data }: { data: EsgScoreBreakdown }) {
           />
           <CardBody className="space-y-4">
             <DistributionBar counts={counts} />
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-4 sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-4 sm:grid-cols-3">
               <Field label="Unmapped to E/S/G" value={String(data.unmapped_claims)} />
               <Field label="Duplicates ignored" value={String(data.duplicate_evaluations_ignored)} />
-              <Field label="LLM evaluations" value={String(data.llm_evaluations)} />
-              <Field label="Rule-based evaluations" value={String(data.rule_based_evaluations)} />
+              <Field label="Evaluations" value={String(data.rule_based_evaluations)} />
             </dl>
-            {totalEvaluations > 0 && data.llm_evaluations === 0 ? (
-              <p className="text-[12.5px] leading-relaxed text-text-muted">
-                All evaluations used the deterministic rule-based engine (no LLM configured on the backend).
-              </p>
-            ) : null}
+            <p className="text-[12.5px] leading-relaxed text-text-muted">
+              Claims are evaluated by the free, deterministic rule-based engine (keyword and evidence-relationship rules).
+            </p>
           </CardBody>
         </Card>
 

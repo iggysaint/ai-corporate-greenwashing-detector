@@ -49,18 +49,6 @@ class EvaluationNotFoundError(GreenwashingDetectorError):
     """Raised when an evaluation cannot be found for a specific claim ID."""
 
 
-class LLMServiceError(GreenwashingDetectorError):
-    """Base error for LLM evaluation service operations."""
-
-
-class LLMProviderError(LLMServiceError):
-    """Raised when external LLM provider API call fails or times out."""
-
-
-class LLMOutputValidationError(LLMServiceError):
-    """Raised when LLM response fails validation (e.g., hallucinated IDs, malformed JSON)."""
-
-
 class SecurityValidationError(GreenwashingDetectorError):
     """Raised when an external resource or URL fails security validation."""
 

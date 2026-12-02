@@ -52,7 +52,7 @@ Sustainability Claims Identification                       [PHASE 4 - IMPLEMENTE
 Evidence & Cross-Reference Engine                           [PHASE 5 - IMPLEMENTED]
   │
   ▼
-LLM Analysis & Verification Reasoning                      [PHASE 6 - IMPLEMENTED]
+Rule-Based Verification Reasoning                          [PHASE 6 - IMPLEMENTED]
   │
   ▼
 Ghana Stock Exchange (GSE) Integration & Hardening         [PHASE 7/7A - IMPLEMENTED]
@@ -84,7 +84,7 @@ Dashboard, Persistence & External Monitoring               [PHASE 9+ - FUTURE]
 
 ### Previously Implemented (Phases 6 & 7/7A)
 
-- **Phase 6 — LLM-Assisted Evaluation & Consistency Engine** ([`app/services/llm_service.py`](file:///c:/Users/CALDWELL%20N.%20ARTHUR/ai-corporate-%20greenwashing-detector/app/services/llm_service.py)): Structured OpenAI evaluation with strict evidence-ID citation validation, non-ESG boilerplate filtering, and deterministic rule-based fallback when `OPENAI_API_KEY` is unconfigured.
+- **Phase 6 — Rule-Based Evaluation & Consistency Engine** ([`app/services/llm_service.py`](file:///c:/Users/CALDWELL%20N.%20ARTHUR/ai-corporate-%20greenwashing-detector/app/services/llm_service.py)): Deterministic, rule-based claim evaluation (keyword and evidence-relationship rules) with non-ESG boilerplate filtering. No paid AI provider is used; the whole platform runs on free data sources.
 - **Phases 7 & 7A — Ghana Stock Exchange (GSE) Integration** ([`app/services/gse_service.py`](file:///c:/Users/CALDWELL%20N.%20ARTHUR/ai-corporate-%20greenwashing-detector/app/services/gse_service.py), [`app/utils/security.py`](file:///c:/Users/CALDWELL%20N.%20ARTHUR/ai-corporate-%20greenwashing-detector/app/utils/security.py)): Live Kwayisi GSE company discovery, verified report ingestion and PDF/HTML extraction (`PyPDF2` + `BeautifulSoup4`), Ghana sector ESG taxonomy (`mining`, `agriculture`, `oil_and_gas`, `banking`, `telecommunications`, `manufacturing`), and SSRF/redirect/extension download security hardening.
 
 ### Implemented in Phase 5: Evidence & Cross-Reference Engine
@@ -236,7 +236,7 @@ ai-corporate-greenwashing-detector/
 │   │   ├── document_service.py  # 10-K document ingestion, parsing & passages
 │   │   ├── claims_service.py    # Claim extraction (Phase 4)
 │   │   ├── evidence_service.py  # Evidence & cross-reference engine (Phase 5)
-│   │   ├── llm_service.py       # LLM evaluation & rule-based fallback (Phase 6)
+│   │   ├── llm_service.py       # Rule-based claim evaluation (Phase 6)
 │   │   ├── gse_service.py       # GSE discovery, PDF/HTML ingestion & analysis (Phase 7/7A)
 │   │   └── scoring_service.py   # ESG Integrity scoring engine (Phase 8)
 │   │
@@ -279,7 +279,7 @@ ai-corporate-greenwashing-detector/
 │   ├── test_api_claims.py       # Claims API endpoint tests
 │   ├── test_evidence_service.py # EvidenceService unit tests (Phase 5)
 │   ├── test_api_evidence.py     # Evidence API endpoint tests (Phase 5)
-│   ├── test_llm_service.py      # LLMService & fallback unit tests (Phase 6)
+│   ├── test_llm_service.py      # Rule-based evaluation unit tests (Phase 6)
 │   ├── test_api_evaluation.py   # Evaluation API endpoint tests (Phase 6)
 │   ├── test_gse_service.py      # GSE & SSRF security tests (Phase 7/7A)
 │   └── test_scoring_service.py  # ESG Integrity Scoring & API tests (Phase 8)
@@ -623,7 +623,7 @@ python scripts/verify_live_gse.py MTNGH
 - **Filing Size**: SEC 10-K filings can be 2 to 20+ megabytes of raw HTML. To prevent network and browser strain, API endpoints return metadata summaries, targeted sections, and bounded passage lists rather than enormous raw HTML strings.
 - **HTML Diversity**: Companies submit 10-K filings formatted using different HTML generators, CSS architectures, and inline XBRL (iXBRL). The section detection engine uses tolerant regex heuristics with Table-of-Contents disambiguation, but atypical non-standard headings will default to the full document section.
 - **In-Memory Storage**: Document, claim, evidence, evaluation, and score history caches are stored in memory only and cleared on restart. Persistent database storage belongs to a later phase.
-- **Rule-Based Evaluation Fallback**: When `OPENAI_API_KEY` is not set, Phase 6 uses deterministic keyword and evidence-relationship rules rather than LLM reading comprehension. Phase 8 automatically caps confidence at `medium` when all evaluations are rule-based.
+- **Rule-Based Evaluation Only**: Phase 6 uses deterministic keyword and evidence-relationship rules rather than AI reading comprehension (no paid AI provider is used). Phase 8 therefore caps confidence at `medium`; `high` confidence is not reachable.
 - **Single-Filing / Document Scope**: Claims are evaluated against the retrieved SEC Form 10-K/10-K/A or ingested GSE report; external news, satellite telemetry, and third-party ESG databases are out of scope in Phase 8.
 - **Score Methodology Scope**: Version `1.0.0` of the ESG Integrity Score evaluates only claim substantiation within retrieved disclosures. It is not a full ESG performance rating, legal greenwashing finding, or audited index; see [`docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md`](file:///c:/Users/CALDWELL%20N.%20ARTHUR/ai-corporate-%20greenwashing-detector/docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md).
 

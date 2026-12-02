@@ -225,20 +225,16 @@ function EvaluationBody({ data }: { data: SingleClaimEvaluationResponse }) {
   const ev = data.evaluation;
   return (
     <div className="mt-3 space-y-3">
-      <dl className="grid grid-cols-2 gap-3 text-[12.5px] sm:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-3 text-[12.5px]">
         <div>
           <dt className="text-text-subtle">Evaluator confidence</dt>
           <dd className="mt-0.5 font-medium text-text">{CONFIDENCE_LABEL[ev.confidence]}</dd>
         </div>
         <div>
           <dt className="text-text-subtle">Evaluation mode</dt>
-          <dd className="mt-0.5 font-medium text-text">{ev.evaluation_mode === "llm" ? "LLM-assisted" : "Rule-based"}</dd>
+          <dd className="mt-0.5 font-medium text-text">{ev.evaluation_mode === "rule_based" ? "Rule-based" : ev.evaluation_mode}</dd>
         </div>
-        <div>
-          <dt className="text-text-subtle">Model</dt>
-          <dd className="mt-0.5 font-mono text-text">{ev.model_name ?? "—"}</dd>
-        </div>
-        <div className="col-span-2 sm:col-span-3">
+        <div className="col-span-2">
           <dt className="text-text-subtle">Evaluated</dt>
           <dd className="mt-0.5 text-text">{formatDateTime(ev.created_at)}</dd>
         </div>

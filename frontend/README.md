@@ -64,7 +64,7 @@ Run these from the repository root.
 | `NEXT_PUBLIC_ANALYSIS_TIMEOUT_MS` | `300000` | Timeout for full assessments; values below 60000 are ignored |
 
 Both are `NEXT_PUBLIC_` values: they are compiled into browser code at build time and must never hold secrets. The
-frontend needs no API keys; the SEC user agent and LLM key stay on the backend.
+frontend needs no API keys, and the whole platform uses only free data sources.
 
 ## Quality checks
 

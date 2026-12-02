@@ -59,21 +59,6 @@ class EvidenceReference(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 
-class LLMRawAssessment(BaseModel):
-    """Internal model for structured LLM response parsing and validation."""
-
-    assessment: AssessmentCategory = Field(..., description="Evaluated assessment category")
-    confidence: EvaluationConfidence = Field(..., description="Confidence level in the assessment")
-    reasoning: str = Field(..., description="Objective, analytical reasoning grounded strictly in the supplied evidence")
-    caveats: List[str] = Field(default_factory=list, description="Key qualifications, limitations, or scope restrictions")
-    referenced_evidence_ids: List[str] = Field(
-        default_factory=list,
-        description="List of evidence_ids directly supporting this assessment",
-    )
-
-    model_config = ConfigDict(str_strip_whitespace=True)
-
-
 class ClaimEvaluation(BaseModel):
     """Structured evaluation of a sustainability claim against its retrieved evidence."""
 

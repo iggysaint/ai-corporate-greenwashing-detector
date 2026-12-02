@@ -35,7 +35,6 @@ from app.models.evaluation import (
     EvaluationMode,
     EvaluationSummary,
     EvidenceReference,
-    LLMRawAssessment,
     SingleClaimEvaluationResponse,
 )
 from app.models.filing import CompanyFilingsResponse, CompanyLatestFilingResponse, SECFiling
@@ -88,7 +87,6 @@ __all__ = [
     "EvaluationConfidence",
     "EvaluationMode",
     "EvidenceReference",
-    "LLMRawAssessment",
     "ClaimEvaluation",
     "EvaluationSummary",
     "CompanyEvaluationResponse",

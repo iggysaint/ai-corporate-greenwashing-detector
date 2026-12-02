@@ -189,12 +189,12 @@ Analysts should always read the **ESG Integrity Score** alongside three companio
 
 | Overall Confidence | Required Conditions |
 | :--- | :--- |
-| **`high`** | $\ge 10$ assessable E/S/G claims, **and** `evidence_coverage >= 70%`, **and** at least 2 pillars scored, **and** evaluations are LLM-assisted (not all rule-based). |
+| **`high`** | $\ge 10$ assessable E/S/G claims, **and** `evidence_coverage >= 70%`, **and** at least 2 pillars scored, **and** evaluations are not all rule-based. *Not reachable in the current free, rule-based-only platform.* |
 | **`medium`** | $\ge 5$ assessable E/S/G claims and `evidence_coverage >= 50%` (or meets `high` thresholds while using rule-based fallback). |
 | **`low`** | $3$–$4$ assessable E/S/G claims, **or** `evidence_coverage < 50%`. |
 | **`insufficient`** | Fewer than $3$ assessable E/S/G claims (score is `null`). |
 
-*Rule-Based Cap:* When no LLM API key is configured (`OPENAI_API_KEY` unset) and every claim is assessed by deterministic keyword/relationship heuristics rather than full reading comprehension, confidence is **capped at `medium`** (`SCORE_CAP_CONFIDENCE_FOR_RULE_BASED = True`).
+*Rule-Based Cap:* The platform uses no paid AI provider, so every claim is assessed by deterministic keyword/relationship heuristics rather than full reading comprehension. Confidence is therefore **capped at `medium`** (`SCORE_CAP_CONFIDENCE_FOR_RULE_BASED = True`).
 
 ---
 
@@ -229,7 +229,7 @@ The scoring engine applies **identical base scores, quality bands, pillar weight
 ## 13. Known Limitations
 
 1. **Single-Filing / Document Scope:** Currently scores claims evaluated within the analysed SEC Form 10-K/10-K/A or ingested GSE annual/sustainability report. External news, satellite monitoring, or third-party databases are out of scope in Phase 8.
-2. **Rule-Based Evaluation Fallback:** When `OPENAI_API_KEY` is unavailable, upstream Phase 6 evaluations use deterministic keyword heuristics rather than semantic comprehension. Subtle nuances in long PDF sustainability tables may be marked `unsubstantiated`.
+2. **Rule-Based Evaluation Only:** Phase 6 evaluations use deterministic keyword heuristics rather than semantic comprehension (no paid AI provider is used). Subtle nuances in long PDF sustainability tables may be marked `unsubstantiated`.
 3. **In-Memory History:** No database persistence is implemented in Phase 8; score history clears on server restart.
 4. **No External Validation:** Methodology `1.0.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
 

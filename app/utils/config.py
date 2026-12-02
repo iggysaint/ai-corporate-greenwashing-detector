@@ -36,12 +36,7 @@ class Settings(BaseSettings):
         "board", "governance", "ethics", "compliance", "risk management",
     ]
 
-    # LLM Provider Configuration
-    LLM_PROVIDER: str = "openai"
-    OPENAI_API_KEY: Optional[str] = None
-    LLM_MODEL: str = "gpt-4o"
-    LLM_TIMEOUT: float = 30.0
-    LLM_TEMPERATURE: float = 0.0
+    # Claim evaluation: deterministic rule-based engine only (no paid AI provider is used)
     EVALUATION_CACHE_IN_MEMORY: bool = True
 
     # Scoring Engine Configuration (rationale documented in docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md)

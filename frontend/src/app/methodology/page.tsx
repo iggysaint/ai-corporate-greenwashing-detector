@@ -60,7 +60,7 @@ const PILLAR_WEIGHTS = [
 ];
 
 const CONFIDENCE = [
-  ["High", "≥ 10 assessable E/S/G claims, evidence coverage ≥ 70%, at least 2 pillars scored, and LLM-assisted evaluations."],
+  ["High", "≥ 10 assessable E/S/G claims, evidence coverage ≥ 70%, at least 2 pillars scored, and evaluations that are not all rule-based. Not reachable on this free, rule-based-only platform."],
   ["Medium", "≥ 5 assessable claims and coverage ≥ 50% — or meets High thresholds while using the rule-based fallback."],
   ["Low", "3–4 assessable claims, or evidence coverage below 50%."],
   ["Insufficient", "Fewer than 3 assessable claims; no score is computed."],
@@ -160,10 +160,10 @@ export default function MethodologyPage() {
         </nav>
 
         <article className="min-w-0 space-y-12">
-          <Notice title="No model chooses a number">
-            Scores are calculated deterministically from claim evaluations. No language model invents, chooses or adjusts
-            any score; identical inputs and settings always produce identical results. Each assessment response also
-            returns the exact parameters it used.
+          <Notice title="Deterministic and free">
+            Scores are calculated deterministically from claim evaluations, and claims are evaluated by a rule-based engine:
+            no paid or AI service is involved. Identical inputs and settings always produce identical results. Each
+            assessment response also returns the exact parameters it used.
           </Notice>
 
           <section aria-labelledby="measures">
@@ -284,8 +284,8 @@ export default function MethodologyPage() {
             />
             <Table head={["Confidence", "Required conditions"]} rows={CONFIDENCE} />
             <P>
-              <strong>Rule-based cap.</strong> When no LLM is configured and every claim is assessed by deterministic
-              keyword and relationship heuristics, confidence is capped at medium.
+              <strong>Rule-based cap.</strong> Every claim is assessed by deterministic keyword and relationship
+              heuristics rather than full reading comprehension, so confidence is capped at medium.
             </P>
           </section>
 
@@ -314,7 +314,7 @@ export default function MethodologyPage() {
             <H id="limitations" n={11}>Known limitations</H>
             <ul className="mt-4 max-w-3xl space-y-3 text-[14px] leading-relaxed text-text-muted">
               <li><strong className="text-text">Single document scope.</strong> Claims are evaluated within the analysed 10-K or GSE report. External news, satellite monitoring and third-party databases are out of scope.</li>
-              <li><strong className="text-text">Rule-based fallback.</strong> Without an LLM key, evaluations use keyword heuristics; nuance in long PDF tables may be marked unsubstantiated.</li>
+              <li><strong className="text-text">Rule-based evaluation.</strong> Evaluations use keyword heuristics rather than reading comprehension; nuance in long PDF tables may be marked unsubstantiated.</li>
               <li><strong className="text-text">In-memory history.</strong> No database persistence; history clears on server restart.</li>
               <li><strong className="text-text">No external validation.</strong> Version 1.0.0 defaults are not statistically calibrated or independently audited.</li>
             </ul>

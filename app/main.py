@@ -28,9 +28,6 @@ from app.utils.exceptions import (
     EvaluationNotFoundError,
     EvidenceNotFoundError,
     FilingNotFoundError,
-    LLMOutputValidationError,
-    LLMProviderError,
-    LLMServiceError,
     SECConnectionError,
     SECRateLimitError,
     SECServiceError,
@@ -140,30 +137,6 @@ def evaluation_not_found_handler(request: Request, exc: EvaluationNotFoundError)
     return JSONResponse(
         status_code=status.HTTP_404_NOT_FOUND,
         content={"detail": str(exc), "error": "evaluation_not_found"},
-    )
-
-
-@app.exception_handler(LLMProviderError)
-def llm_provider_handler(request: Request, exc: LLMProviderError) -> JSONResponse:
-    return JSONResponse(
-        status_code=status.HTTP_502_BAD_GATEWAY,
-        content={"detail": str(exc), "error": "llm_provider_error"},
-    )
-
-
-@app.exception_handler(LLMOutputValidationError)
-def llm_output_validation_handler(request: Request, exc: LLMOutputValidationError) -> JSONResponse:
-    return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": str(exc), "error": "llm_output_validation_error"},
-    )
-
-
-@app.exception_handler(LLMServiceError)
-def llm_service_handler(request: Request, exc: LLMServiceError) -> JSONResponse:
-    return JSONResponse(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"detail": str(exc), "error": "llm_service_error"},
     )
 
 
