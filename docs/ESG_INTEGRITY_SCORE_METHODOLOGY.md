@@ -254,6 +254,8 @@ The score bands, evidence-quality adjustments, materiality weights and pillar we
 - **PDF lines are rebuilt into paragraphs**, and claims and evidence cite the page they came from.
 - **Percentages must be comparable to conflict.** A yearly change and a share, different years, or different emission scopes are no longer reported as contradictions.
 - **A figure needs a matching figure.** An achievement that states a number is `supported` only if a passage contains that number, or two amounts from which its percentage follows. A different comparable figure is no longer counted as support.
+- **Sharing a topic is not support.** Without a matching figure, a passage must share several specific terms with the claim, not just a word such as "employees".
+- **Ordinary business text is not a claim.** Risk warnings, conditions, dividends, pay and share plans, cybersecurity and the financial statements are left out.
 - **A named policy** is supported when the document shows that same policy elsewhere, and a caveat only limits a claim it is clearly about.
 - **More kinds of claim are recognised**, including completed actions with a figure, money amounts, and terms used in Ghanaian reports.
 - **An overall score needs evidence for at least half of the claims** (Section 9).

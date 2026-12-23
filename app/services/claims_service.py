@@ -42,6 +42,9 @@ RISK_DISCLAIMER_PATTERNS = [
     re.compile(r"\brisk\s+factor(?:s)?\s+that\s+could\b", re.I),
 ]
 
+# Parts of a 10-K that don't make sustainability claims: risk warnings, cybersecurity, share data, accounts, exhibits
+NON_CLAIM_SECTIONS = {"item_1a", "item_1c", "item_3", "item_5", "item_7a", "item_8", "item_11", "item_12", "item_14", "item_15"}
+
 # Patterns indicating affirmative commitments / targets
 TARGET_PATTERNS = [
     re.compile(r"\b(?:aim|aims|aiming)\s+to\b", re.I),
@@ -59,7 +62,7 @@ TARGET_PATTERNS = [
 
 # Patterns indicating verified achievements / past milestones
 ACHIEVEMENT_PATTERNS = [
-    re.compile(r"\b(?:achieved|achieving)\b", re.I),
+    re.compile(r"(?<!\bbe )\bachieved\b", re.I),
     re.compile(r"\b(?:reduced|decreasing|decreased|cut|lowered)\s+(?:our\s+|its\s+|total\s+)?(?:[a-z0-9\-,]+\s+){0,7}(?:greenhouse\s+gas|carbon|emissions|water|waste|electricity|energy|diesel)\b", re.I),
     re.compile(r"\b(?:diverted|diverting)\s+\d+%\b", re.I),
     re.compile(r"\b(?:reached|attained|exceeded|surpassed)\b", re.I),
@@ -343,6 +346,8 @@ class ClaimsService:
             ]
 
         for section in sections_to_process:
+            if section.section_id in NON_CLAIM_SECTIONS:
+                continue
             # Process paragraphs
             paragraphs = section.text.split("\n\n")
 

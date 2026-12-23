@@ -130,6 +130,8 @@ export interface MarketDocument {
 
 /** app/models/market.py::GSECompanyListResponse */
 export interface GseCompanyListResponse {
+  /** True when the live listing service was down and the API used its saved list */
+  saved_list: boolean;
   companies: GseCompany[];
   total_count: number;
   market: MarketId;

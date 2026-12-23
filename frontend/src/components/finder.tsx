@@ -113,6 +113,9 @@ export function Finder() {
               ))}
             </ul>
           )}
+          {list.data?.saved_list ? (
+            <p className="mt-2 text-sm text-ink-soft">The live company list isn&apos;t available, so this is a saved list. It may miss recent listings.</p>
+          ) : null}
         </div>
       ) : (
         <p className="mt-4">
