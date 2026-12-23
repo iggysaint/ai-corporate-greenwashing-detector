@@ -54,53 +54,6 @@ export function useApiQuery<T>(
   return { ...state, reload };
 }
 
-/**
- * Imperative variant for user-triggered, potentially long operations (assessments).
- * Exposes elapsed time and explicit cancellation.
- */
-export function useApiMutation<TArgs extends unknown[], T>(fn: (signal: AbortSignal, ...args: TArgs) => Promise<T>) {
-  const [state, setState] = useState<AsyncState<T>>({ status: "idle", data: null, error: null });
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  const controllerRef = useRef<AbortController | null>(null);
-  const fnRef = useRef(fn);
-  useEffect(() => {
-    fnRef.current = fn;
-  });
-
-  useEffect(() => () => controllerRef.current?.abort(), []);
-
-  const run = useCallback(async (...args: TArgs): Promise<T | null> => {
-    controllerRef.current?.abort();
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setStartedAt(Date.now());
-    setState({ status: "loading", data: null, error: null });
-    try {
-      const data = await fnRef.current(controller.signal, ...args);
-      if (controller.signal.aborted) return null;
-      setState({ status: "success", data, error: null });
-      return data;
-    } catch (error) {
-      if (controller.signal.aborted && isApiError(error) && error.kind === "aborted") {
-        setState({ status: "idle", data: null, error: null });
-        return null;
-      }
-      setState({ status: "error", data: null, error });
-      return null;
-    } finally {
-      if (controllerRef.current === controller) setStartedAt(null);
-    }
-  }, []);
-
-  const cancel = useCallback(() => {
-    controllerRef.current?.abort();
-  }, []);
-
-  const reset = useCallback(() => setState({ status: "idle", data: null, error: null }), []);
-
-  return { ...state, run, cancel, reset, startedAt };
-}
-
 /** Ticks every second while `active`, for elapsed-time displays during long requests. */
 export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());

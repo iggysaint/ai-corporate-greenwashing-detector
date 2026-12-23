@@ -22,11 +22,14 @@ from app.services.sec_service import SECService, get_sec_service
 from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 from app.utils.exceptions import ClaimNotFoundError
+from app.utils.text import split_sentences
 
 logger = logging.getLogger(__name__)
 
-# Sentence splitting regex that protects decimal numbers (e.g. $12.4 billion, 25.5%)
-SENTENCE_SPLIT_REGEX = re.compile(r"(?<=[.!?])(?<!\d\.)\s+(?=[A-Z0-9\"'])")
+MONEY = re.compile(r"(?:GHS|GH₵|GH¢|US\$|USD|\$)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:thousand|million|billion|m|bn)\b)?", re.I)
+COUNTED_THINGS = re.compile(
+    r"\b\d[\d,]*\s+(?:trees|employees|people|women|students|pupils|schools|communities|households|farmers|patients|beneficiaries|scholarships|boreholes|sites)\b", re.I
+)
 
 # Patterns indicating purely hypothetical risk/forward-looking disclosures to filter out
 RISK_DISCLAIMER_PATTERNS = [
@@ -57,11 +60,21 @@ TARGET_PATTERNS = [
 # Patterns indicating verified achievements / past milestones
 ACHIEVEMENT_PATTERNS = [
     re.compile(r"\b(?:achieved|achieving)\b", re.I),
-    re.compile(r"\b(?:reduced|decreasing|decreased)\s+(?:our\s+|its\s+|total\s+)?(?:[a-z0-9\-]+\s+){0,3}(?:greenhouse\s+gas|carbon|emissions|water|waste|electricity|energy|diesel)\b", re.I),
+    re.compile(r"\b(?:reduced|decreasing|decreased|cut|lowered)\s+(?:our\s+|its\s+|total\s+)?(?:[a-z0-9\-,]+\s+){0,7}(?:greenhouse\s+gas|carbon|emissions|water|waste|electricity|energy|diesel)\b", re.I),
     re.compile(r"\b(?:diverted|diverting)\s+\d+%\b", re.I),
     re.compile(r"\b(?:reached|attained|exceeded|surpassed)\b", re.I),
     re.compile(r"\b(?:delivered|eliminated)\s+(?:our\s+|its\s+|total\s+)?(?:greenhouse\s+gas\s+|carbon\s+|emissions|water|waste|single-use|hazardous)\b", re.I),
     re.compile(r"\b(?:transitioned|completed)\s+(?:to\s+)?\d+%\b", re.I),
+    # A completed action with a figure: "invested GHS 25 million", "trained 1,200 employees", "planted 40,000 trees"
+    re.compile(
+        r"\b(?:invested|donated|spent|contributed|disbursed|trained|planted|restored|rehabilitated|recycled|installed|"
+        r"built|constructed|provided|supported|distributed|benefited|benefitted|generated|saved|increased|improved|"
+        r"created|supplied)\b[^.;]{0,80}?\d",
+        re.I,
+    ),
+    # A result stated as a figure: "were 15.8% lower than", "fell by 12%", "a 30% reduction"
+    re.compile(r"\b\d+(?:\.\d+)?\s?%\s+(?:lower|higher|less|more|reduction|decrease|increase|improvement)\b", re.I),
+    re.compile(r"\b(?:fell|dropped|declined|rose|grew)\s+(?:by\s+)?(?:to\s+)?\d", re.I),
 ]
 
 # Patterns indicating operational current state performance
@@ -71,6 +84,7 @@ CURRENT_STATE_PATTERNS = [
     re.compile(r"\b(?:operations\s+are\s+powered\s+by)\b", re.I),
     re.compile(r"\b(?:workforce\s+(?:consists\s+of|included|totaled|comprises))\b", re.I),
     re.compile(r"\b(?:represented\s+\d+%\s+of\s+(?:our|total))\b", re.I),
+    re.compile(r"\b(?:represents?|comprises?|constitutes?|accounts?\s+for|make\s+up)\s+\d+(?:\.\d+)?\s?%", re.I),
 ]
 
 # Patterns indicating stated policies, codes of conduct, or governance frameworks
@@ -80,7 +94,7 @@ POLICY_PATTERNS = [
         re.I,
     ),
     re.compile(
-        r"\b(?:supplier\s+code\s+of\s+conduct|human\s+rights\s+policy|environmental\s+policy|environmental\s+management\s+system|code\s+of\s+(?:business\s+)?ethics|code\s+of\s+conduct|compliance\s+program)\b",
+        r"\b(?:whistle-?blow(?:er|ing)\s+policy|anti-(?:bribery|corruption)\s+policy|supplier\s+code\s+of\s+conduct|human\s+rights\s+policy|environmental\s+policy|environmental\s+management\s+system|code\s+of\s+(?:business\s+)?ethics|code\s+of\s+conduct|compliance\s+program)\b",
         re.I,
     ),
     re.compile(
@@ -91,29 +105,29 @@ POLICY_PATTERNS = [
 
 # Category matching rules (ordered by specificity)
 CATEGORY_MATCHERS = [
-    ("renewable_energy", re.compile(r"\b(?:renewable\s+energy|clean\s+electricity|solar|wind|green\s+power)\b", re.I)),
+    ("renewable_energy", re.compile(r"\b(?:renewable\s+(?:energy|electricity|power)|clean\s+(?:energy|electricity)|solar|wind|green\s+power)\b", re.I)),
     ("greenhouse_gas", re.compile(r"\b(?:greenhouse\s+gas|ghg|scope\s+1|scope\s+2|scope\s+3)\b", re.I)),
-    ("carbon", re.compile(r"\b(?:carbon\s+neutral|carbon\s+emissions|carbon\s+footprint|decarbonization|net[- ]zero)\b", re.I)),
+    ("carbon", re.compile(r"\b(?:carbon\s+neutral|carbon\s+emissions|carbon\s+footprint|decarboni[sz]ation|net[- ]zero)\b", re.I)),
     ("emissions", re.compile(r"\b(?:emissions|air\s+emissions)\b", re.I)),
-    ("water", re.compile(r"\b(?:water\s+consumption|water\s+usage|water\s+withdrawal|water\s+efficiency|water\s+discharge|water\s+stewardship|water\s+recycling)\b", re.I)),
+    ("water", re.compile(r"\b(?:water\s+consumption|water\s+usage|water\s+withdrawal|water\s+efficiency|water\s+discharge|water\s+stewardship|water\s+recycling|water\s+use|potable\s+water|clean\s+water|water\s+quality)\b", re.I)),
     ("waste", re.compile(r"\b(?:waste\s+diversion|zero\s+waste|landfill|hazardous\s+waste|waste\s+reduction|e-waste|electronic\s+waste)\b", re.I)),
     ("recycling", re.compile(r"\b(?:recycling|recycled\s+content|recycled\s+materials|recyclable)\b", re.I)),
     ("circular_economy", re.compile(r"\b(?:circular\s+economy|closed[- ]loop|refurbishment)\b", re.I)),
     ("energy", re.compile(r"\b(?:energy\s+efficiency|energy\s+consumption|energy\s+conservation)\b", re.I)),
-    ("biodiversity", re.compile(r"\b(?:biodiversity|ecosystems|habitat\s+conservation)\b", re.I)),
-    ("environmental_management", re.compile(r"\b(?:environmental\s+policy|environmental\s+management|iso\s+14001|environmental\s+standards)\b", re.I)),
+    ("biodiversity", re.compile(r"\b(?:biodiversity|ecosystems|habitat\s+conservation|deforestation|reforestation|afforestation|land\s+(?:reclamation|rehabilitation)|trees?\s+planted|planted\s+[\d,]+\s+trees?)\b", re.I)),
+    ("environmental_management", re.compile(r"\b(?:environmental\s+policy|environmental\s+management|iso\s+14001|environmental\s+standards|galamsey|illegal\s+mining|tailings)\b", re.I)),
     ("climate", re.compile(r"\b(?:climate\s+change|climate\s+strategy|climate\s+transition|climate\s+goals?)\b", re.I)),
-    ("diversity", re.compile(r"\b(?:diversity|underrepresented\s+communities|gender\s+diversity|ethnic\s+diversity|dei)\b", re.I)),
-    ("inclusion", re.compile(r"\b(?:inclusion|inclusive\s+workplace|digital\s+inclusion|financial\s+inclusion)\b", re.I)),
+    ("ethics", re.compile(r"\b(?:code\s+of\s+ethics|business\s+ethics|anti-corruption|anti-bribery|whistle-?blow(?:er|ers|ing))\b", re.I)),
+    ("diversity", re.compile(r"\b(?:diversity|underrepresented\s+communities|gender\s+diversity|ethnic\s+diversity|dei|(?:female|women(?:'s)?)\s+(?:representation|leadership|directors|employees|managers|staff)|women\s+(?:in|represent|make|account))\b", re.I)),
+    ("inclusion", re.compile(r"\b(?:inclusion|inclusive\s+workplace|digital\s+inclusion|financial\s+inclusion|financially\s+included|unbanked|smallholders?)\b", re.I)),
     ("health_and_safety", re.compile(r"\b(?:health\s+and\s+safety|occupational\s+safety|workplace\s+safety|safety\s+and\s+security\s+of\s+(?:its\s+|our\s+)?(?:team\s+members|employees|workers)|injury\s+rate)\b", re.I)),
-    ("human_rights", re.compile(r"\b(?:human\s+rights|forced\s+labor|child\s+labor|trafficking)\b", re.I)),
-    ("labor", re.compile(r"\b(?:labor\s+standards|fair\s+labor|collective\s+bargaining|fair\s+wages)\b", re.I)),
+    ("human_rights", re.compile(r"\b(?:human\s+rights|forced\s+labou?r|child\s+labou?r|trafficking)\b", re.I)),
+    ("labor", re.compile(r"\b(?:labou?r\s+standards|fair\s+labou?r|collective\s+bargaining|fair\s+wages)\b", re.I)),
     ("supply_chain", re.compile(r"\b(?:supplier\s+responsibility|supplier\s+code|supply\s+chain\s+audits|vendor\s+standards)\b", re.I)),
     ("workforce", re.compile(r"\b(?:workforce|talent\s+development|personnel)\b", re.I)),
     ("employees", re.compile(r"\b(?:employees|full-time\s+equivalent\s+employees|staff)\b", re.I)),
-    ("community", re.compile(r"\b(?:community|communities|philanthropy|local\s+giving|community\s+development|social\s+investment)\b", re.I)),
+    ("community", re.compile(r"\b(?:community|communities|philanthropy|local\s+giving|social\s+investment|scholarships?|corporate\s+social\s+responsibility)\b", re.I)),
     ("board", re.compile(r"\b(?:board\s+of\s+directors|board\s+committee|board\s+oversight|independent\s+directors)\b", re.I)),
-    ("ethics", re.compile(r"\b(?:code\s+of\s+ethics|business\s+ethics|anti-corruption|anti-bribery)\b", re.I)),
     ("business_conduct", re.compile(r"\b(?:business\s+conduct|business\s+standards)\b", re.I)),
     ("compliance", re.compile(r"\b(?:compliance\s+program|regulatory\s+compliance|legal\s+compliance)\b", re.I)),
     ("risk_management", re.compile(r"\b(?:risk\s+management|risk\s+oversight|enterprise\s+risk)\b", re.I)),
@@ -256,6 +270,12 @@ class ClaimsService:
                 target_value = qty_match.group(1)
                 unit_raw = qty_match.group(1).split()[-1].lower()
                 unit = "metric_tons" if "ton" in unit_raw else unit_raw
+            elif money := MONEY.search(sentence):
+                target_value = re.sub(r"\s+", " ", money.group(0))
+                unit = "currency"
+            elif count := COUNTED_THINGS.search(sentence):
+                target_value = count.group(0)
+                unit = "count"
             elif re.search(r"\b(?:net[- ]zero)\b", sentence, re.I):
                 target_value = "net zero"
                 unit = "net_zero"
@@ -297,9 +317,11 @@ class ClaimsService:
             List of structured, deduplicated Claim models.
         """
         accession = filing.accession_number
-        if accession in self._claims_cache:
+        # The text is part of the key: a report can be replaced at the same address
+        cache_key = f"{accession}:{hashlib.sha256(document.text.encode('utf-8')).hexdigest()[:16]}"
+        if cache_key in self._claims_cache:
             logger.debug("Returning cached claims for accession %s", accession)
-            return self._claims_cache[accession]
+            return self._claims_cache[cache_key]
 
         extracted_claims: List[Claim] = []
         # Normalization map for duplicate detection: norm_text -> index in extracted_claims
@@ -330,7 +352,7 @@ class ClaimsService:
                     continue
 
                 # Split paragraph into sentences
-                sentences = [s.strip() for s in SENTENCE_SPLIT_REGEX.split(para_clean) if s.strip()]
+                sentences = split_sentences(para_clean)
 
                 for sentence in sentences:
                     if len(sentence) < 25:
@@ -436,7 +458,7 @@ class ClaimsService:
             company.ticker,
         )
 
-        self._claims_cache[accession] = extracted_claims
+        self._claims_cache[cache_key] = extracted_claims
         return extracted_claims
 
     def get_company_claims(

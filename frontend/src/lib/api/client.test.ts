@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, buildUrl, describeError, request } from "./client";
-import { api, fetchScoreBreakdown } from "./endpoints";
+import { api, assess } from "./endpoints";
 
 function mockFetch(status: number, body: unknown) {
   const fn = vi.fn(async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status }));
@@ -34,7 +34,7 @@ describe("endpoints", () => {
 
   it("passes GSE source_url and reporting_period as query parameters", async () => {
     const fetchFn = mockFetch(200, {});
-    await fetchScoreBreakdown("gh_gse", "MTNGH", { sourceUrl: "https://example.com/r.pdf", reportingPeriod: "2024" });
+    await assess("gh_gse", "MTNGH", { sourceUrl: "https://example.com/r.pdf", reportingPeriod: "2024" });
     const url = new URL(String((fetchFn.mock.calls[0] as unknown[])[0]));
     expect(url.pathname).toBe("/api/v1/gse/companies/MTNGH/score/breakdown");
     expect(url.searchParams.get("source_url")).toBe("https://example.com/r.pdf");
@@ -43,7 +43,7 @@ describe("endpoints", () => {
 
   it("routes SEC scoring to the companies endpoint without GSE parameters", async () => {
     const fetchFn = mockFetch(200, {});
-    await fetchScoreBreakdown("us_sec", "AAPL", { sourceUrl: "https://ignored" });
+    await assess("us_sec", "AAPL", { sourceUrl: "https://ignored" });
     const url = new URL(String((fetchFn.mock.calls[0] as unknown[])[0]));
     expect(url.pathname).toBe("/api/v1/companies/AAPL/score/breakdown");
     expect(url.search).toBe("");
@@ -59,11 +59,12 @@ describe("request error handling", () => {
   });
 
   it.each([
-    [400, "invalid_gse_ticker", "Invalid request"],
+    [400, "invalid_gse_ticker", "Check what you entered"],
     [404, "company_not_found", "Not found"],
-    [422, "gse_document_source_required", "Report URL required"],
-    [502, "gse_document_retrieval_error", "Upstream source failed"],
-    [503, "sec_rate_limit", "Service temporarily unavailable"],
+    [422, "gse_document_source_required", "A report link is needed"],
+    [502, "gse_document_retrieval_error", "The source document couldn't be read"],
+    [429, "rate_limited", "Too many requests"],
+    [503, "sec_rate_limit", "The data source isn't responding"],
   ])("maps HTTP %i (%s) to a typed error", async (status, code, title) => {
     mockFetch(status, { detail: "backend message", error: code });
     const err = await request("/x").catch((e: unknown) => e);
@@ -88,7 +89,7 @@ describe("request error handling", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
     const e = (await request("/x").catch((x: unknown) => x)) as ApiError;
     expect(e.kind).toBe("network");
-    expect(describeError(e).title).toBe("Analysis API unreachable");
+    expect(describeError(e).title).toBe("Can't reach the analysis server");
   });
 
   it("times out long requests", async () => {

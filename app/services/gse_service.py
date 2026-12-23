@@ -45,6 +45,7 @@ from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 from app.utils.exceptions import SecurityValidationError
 from app.utils.security import safe_download_document, validate_url_format
+from app.utils.text import rebuild_paragraphs
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,10 @@ GSE_API_EQUITIES_URL = f"{GSE_API_BASE_URL}/equities"
 
 # User-Agent for GSE API requests (no personal contact details are sent to this third party)
 GSE_USER_AGENT = "Substantia/1.0"
+
+# Separates PDF pages inside extracted text, so evidence can be traced to a page
+PAGE_BREAK = "\f"
+HTML_BLOCKS = ["p", "div", "li", "ul", "ol", "table", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "blockquote", "title"]
 
 # PDF reading limits
 MAX_PDF_PAGES = 600
@@ -183,17 +188,16 @@ def extract_text_from_pdf(pdf_bytes: bytes) -> Tuple[str, int]:
         for page in reader.pages:
             if time.monotonic() > deadline:
                 raise GSEDocumentParsingError("The PDF took too long to read")
-            page_text = page.extract_text()
-            if page_text:
-                text_parts.append(page_text)
+            # Keep a slot for every page, even blank ones, so page numbers stay correct
+            text_parts.append(rebuild_paragraphs(page.extract_text() or ""))
 
-        full_text = "\n\n".join(text_parts)
+        full_text = PAGE_BREAK.join(text_parts)
 
         # Basic cleaning: collapse excessive whitespace
         full_text = re.sub(r"[ \t]+", " ", full_text)
         full_text = re.sub(r"\n{3,}", "\n\n", full_text)
 
-        return full_text.strip(), page_count
+        return (full_text if full_text.strip() else ""), page_count
     except GSEDocumentParsingError:
         raise
     except Exception as err:
@@ -219,10 +223,17 @@ def extract_text_from_html(html_content: str) -> str:
         for element in soup(["script", "style", "noscript", "meta", "link"]):
             element.decompose()
 
-        text = soup.get_text(separator="\n", strip=True)
+        # Blank lines between blocks only: a bold word inside a sentence must not split it
+        for block in soup.find_all(HTML_BLOCKS):
+            block.insert_before("\n\n")
+            block.insert_after("\n\n")
+        for br in soup.find_all("br"):
+            br.replace_with("\n")
+        text = soup.get_text()
 
         # Clean up excessive whitespace
-        text = re.sub(r"[ \t]+", " ", text)
+        text = re.sub(r"[^\S\n]+", " ", text)
+        text = re.sub(r" ?\n ?", "\n", text)
         text = re.sub(r"\n{3,}", "\n\n", text)
 
         return text.strip()
@@ -309,6 +320,30 @@ class GSEService:
             seed = f"{seed}_{source_url.strip()}"  # URL paths are case-sensitive
         digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
         return f"doc_gse_{digest}"
+
+    @staticmethod
+    def _page_sections(doc: MarketDocument) -> List[DocumentSection]:
+        """One section per PDF page ("page_12"), so claims and evidence can cite the page they came from."""
+        text = doc.text_content or ""
+        pages = text.split(PAGE_BREAK)
+        sections: List[DocumentSection] = []
+        position = 0
+        for number, page in enumerate(pages, start=1):
+            if page.strip():
+                paged = len(pages) > 1
+                sections.append(
+                    DocumentSection(
+                        section_id=f"page_{number}" if paged else "full_report",
+                        section_title=f"page {number}" if paged else doc.title,
+                        section_type="business",
+                        text=page,
+                        start_position=position,
+                        end_position=position + len(page),
+                        word_count=len(page.split()),
+                    )
+                )
+            position += len(page) + 1
+        return sections
 
     @staticmethod
     def find_curated_report(ticker: str, source_url: str) -> Optional[Dict[str, str]]:
@@ -700,17 +735,7 @@ class GSEService:
             )
 
         # Adapt MarketDocument to Document for shared analysis pipeline
-        sections = [
-            DocumentSection(
-                section_id="full_report",
-                section_title=market_doc.title,
-                section_type="business",
-                text=market_doc.text_content,
-                start_position=0,
-                end_position=len(market_doc.text_content),
-                word_count=market_doc.word_count or len(market_doc.text_content.split()),
-            )
-        ]
+        sections = self._page_sections(market_doc)
 
         standard_doc = Document(
             accession_number=market_doc.document_id,

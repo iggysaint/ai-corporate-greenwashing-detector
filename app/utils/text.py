@@ -1,0 +1,116 @@
+"""Text segmentation shared by claim extraction and evidence retrieval."""
+
+import re
+import statistics
+from typing import List
+
+# A sentence ends at . ! or ? followed by space and a capital, digit, quote or bullet. A digit before the full
+# stop must still end the sentence ("...in 2024. We aim..."): decimals such as 12.4 never contain a space.
+_BOUNDARY = re.compile(r"(?<=[.!?])[\"'”’)]?\s+(?=[A-Z0-9\"'“‘(•])")
+
+# Full stops that don't end a sentence
+_ABBREVIATION = re.compile(
+    r"(?:\b(?:Inc|Ltd|Corp|Co|Plc|LLC|No|Nos|Mr|Mrs|Ms|Dr|Prof|Hon|St|vs|approx|e\.g|i\.e|etc|Fig|Sec|Art|Vol|cf|U\.S|U\.K)"
+    r"|\b[A-Z])\.$"
+)
+_BULLET = re.compile(r"^\s*(?:[•●▪◦‣■–]|\(?[a-z0-9]{1,2}[.)])\s+")
+_WORD = re.compile(r"[a-z0-9%.]+")
+
+PASSAGE_CHARS = 480
+
+
+def split_sentences(text: str) -> List[str]:
+    """Split running text into sentences, collapsing internal line breaks."""
+    text = re.sub(r"\s+", " ", text).strip()
+    sentences: List[str] = []
+    start = 0
+    for match in _BOUNDARY.finditer(text):
+        candidate = text[start:match.start()]
+        if _ABBREVIATION.search(candidate):
+            continue
+        sentences.append(text[start:match.end()].strip())
+        start = match.end()
+    sentences.append(text[start:].strip())
+    return [s for s in sentences if s]
+
+
+def rebuild_paragraphs(page_text: str) -> str:
+    """Turn the hard-wrapped lines of a PDF page back into paragraphs separated by blank lines.
+
+    PDFs store printed lines, not paragraphs. Read line by line, every line looks like its own passage and
+    sentences are cut in half. Lines are joined unless one is clearly a heading or a list item.
+    """
+    lines = [ln.strip() for ln in page_text.split("\n")]
+    lengths = [len(ln) for ln in lines if len(ln) > 20]
+    typical = statistics.median(lengths) if lengths else 0
+    paragraphs: List[str] = []
+    current = ""
+
+    def flush() -> None:
+        nonlocal current
+        if current:
+            paragraphs.append(current)
+        current = ""
+
+    for line in lines:
+        if not line:
+            # Many PDFs put a blank line after every printed line: only trust it at the end of a sentence
+            if current and current[-1] in ".!?:;":
+                flush()
+            continue
+        if _BULLET.match(line):
+            flush()
+        elif current:
+            last_line = current.rsplit("\n", 1)[-1]
+            ends_sentence = last_line[-1] in ".!?:;,"
+            short = len(last_line) < 0.6 * typical
+            if short and (line[0].isupper() or line[0].isdigit()) and (not ends_sentence or last_line[-1] in ".!?:"):
+                flush()  # a heading, a caption or the last line of a paragraph
+        if current.endswith(("-", "\u2010", "\u00ad")) and line[:1].islower():
+            current = current[:-1] + line  # word broken across two lines
+        else:
+            current = f"{current}\n{line}" if current else line
+    flush()
+    return "\n\n".join(re.sub(r"\s+", " ", p).strip() for p in paragraphs)
+
+
+def _fingerprint(text: str) -> set:
+    return {w.strip(".") for w in _WORD.findall(text.lower())} - {""}
+
+
+def is_same_statement(a: str, b: str) -> bool:
+    """True when two sentences are the same statement, allowing for trivial differences in wording."""
+    fa, fb = _fingerprint(a), _fingerprint(b)
+    if not fa or not fb:
+        return False
+    return len(fa & fb) / len(fa | fb) >= 0.8
+
+
+def trim_to_terms(passage: str, terms: List[str]) -> str:
+    """Drop sentences from the start and end that mention nothing the claim is about."""
+    sentences = split_sentences(passage)
+    relevant = [i for i, s in enumerate(sentences) if any(t in s.lower() for t in terms)]
+    return " ".join(sentences[relevant[0]:relevant[-1] + 1]) if relevant else passage
+
+
+def evidence_passages(paragraph: str, claim_text: str) -> List[str]:
+    """Cut a paragraph into short passages, leaving out the claim itself.
+
+    A statement can't be evidence for itself. Without this rule every claim would be "supported" by its own
+    sentence, or by the same sentence repeated elsewhere in the report.
+    """
+    passages: List[str] = []
+    current: List[str] = []
+    for sentence in split_sentences(paragraph):
+        if is_same_statement(sentence, claim_text):
+            if current:
+                passages.append(" ".join(current))
+            current = []
+            continue
+        if current and sum(len(s) + 1 for s in current) + len(sentence) > PASSAGE_CHARS:
+            passages.append(" ".join(current))
+            current = []
+        current.append(sentence)
+    if current:
+        passages.append(" ".join(current))
+    return passages

@@ -20,6 +20,9 @@ export type DocumentSourceType =
   | "investor_presentation"
   | "unknown";
 
+/** app/models/market.py::SourceOrigin — who vouches that a document is the issuer's own */
+export type SourceOrigin = "sec_edgar" | "verified_catalog" | "user_submitted";
+
 /** app/models/evaluation.py::AssessmentCategory */
 export type AssessmentCategory =
   | "supported"
@@ -30,9 +33,6 @@ export type AssessmentCategory =
 
 /** app/models/evaluation.py::EvaluationConfidence */
 export type EvaluationConfidence = "high" | "medium" | "low";
-
-/** app/models/evaluation.py::EvaluationMode */
-export type EvaluationMode = "llm" | "rule_based";
 
 /** app/models/scoring.py::ScoreStatus */
 export type ScoreStatus = "scored" | "insufficient_data";
@@ -89,21 +89,6 @@ export interface SecLatestFilingResponse {
   filing: SecFiling;
 }
 
-/** app/models/document.py::DocumentMetadataResponse */
-export interface SecDocumentMetadataResponse {
-  company: SecCompany;
-  accession_number: string;
-  form_type: string;
-  filing_date: string;
-  report_date: string | null;
-  source_url: string;
-  title: string | null;
-  word_count: number;
-  character_count: number;
-  total_sections: number;
-  detected_sections: string[];
-}
-
 // ── Ghana GSE ───────────────────────────────────────────────
 
 /** app/models/market.py::GSECompany */
@@ -132,6 +117,7 @@ export interface MarketDocument {
   reporting_period: string | null;
   publication_date: string | null;
   source_url: string | null;
+  source_origin: SourceOrigin | null;
   /** pending | retrieved | failed | unavailable */
   retrieval_status: string;
   text_content: string | null;
@@ -166,33 +152,18 @@ export interface EvidenceReference {
   quote: string;
 }
 
-/** app/models/evaluation.py::ClaimEvaluation */
-export interface ClaimEvaluation {
-  evaluation_id: string;
-  claim_id: string;
-  company_ticker: string;
-  company_name: string;
-  claim_text: string;
-  claim_type: string;
-  category: string;
-  category_group: string;
-  assessment: AssessmentCategory;
-  confidence: EvaluationConfidence;
-  reasoning: string;
-  caveats: string[];
-  referenced_evidence: EvidenceReference[];
-  evaluation_mode: EvaluationMode;
-  model_name: string | null;
-  created_at: string;
-}
-
-/** app/models/evaluation.py::SingleClaimEvaluationResponse */
-export interface SingleClaimEvaluationResponse {
-  evaluation: ClaimEvaluation;
-  provider_mode: string;
-}
-
 // ── Scoring ─────────────────────────────────────────────────
+
+/** app/models/scoring.py::AssessedSource */
+export interface AssessedSource {
+  document_id: string;
+  title: string;
+  source_type: DocumentSourceType;
+  origin: SourceOrigin;
+  url: string | null;
+  reporting_period: string | null;
+  published: string | null;
+}
 
 /** app/models/scoring.py::DimensionalScore */
 export interface DimensionalScore {
@@ -221,6 +192,8 @@ export interface ClaimScoreDetail {
   claim_type: string;
   category: string;
   category_group: string;
+  /** "page_12", "item_7" or "full_report" */
+  claim_section_id: string | null;
   assessment: AssessmentCategory;
   base_score: number;
   evidence_quality_adjustment: number;
@@ -233,6 +206,8 @@ export interface ClaimScoreDetail {
   sector_priority_match: boolean;
   referenced_evidence_ids: string[];
   referenced_evidence: EvidenceReference[];
+  confidence: EvaluationConfidence | null;
+  caveats: string[];
   caveats_count: number;
   reasoning: string;
 }
@@ -266,6 +241,7 @@ export interface EsgIntegrityScore {
   main_concerns: string[];
   methodology_version: string;
   assessment_timestamp: string;
+  source: AssessedSource | null;
   source_document_references: string[];
   disclaimer: string;
 }
@@ -304,6 +280,7 @@ export interface MethodologyDetails {
   low_materiality_max_share?: number;
   pillar_base_weights?: Partial<Record<PillarKey, number>>;
   min_assessable_claims?: number;
+  min_evidence_coverage?: number;
   confidence_capped_for_rule_based?: boolean;
   rounding?: string;
   [key: string]: unknown;
@@ -315,16 +292,6 @@ export interface EsgScoreBreakdown extends EsgIntegrityScore {
   claim_scores: ClaimScoreDetail[];
   materiality_summary: MaterialitySummary;
   methodology_details: MethodologyDetails;
-}
-
-/** app/models/scoring.py::ESGScoreHistoryResponse */
-export interface EsgScoreHistory {
-  company_name: string;
-  ticker: string;
-  market: MarketId;
-  total_records: number;
-  history: EsgIntegrityScore[];
-  note: string;
 }
 
 // ── Error payloads ──────────────────────────────────────────

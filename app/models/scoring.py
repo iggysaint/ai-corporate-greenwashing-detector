@@ -97,6 +97,7 @@ class ClaimScoreDetail(BaseModel):
     claim_type: str = Field(..., description="Type of claim (achievement, target, current_state, policy, general)")
     category: str = Field(..., description="Thematic ESG category")
     category_group: str = Field(..., description="ESG pillar (environmental, social, governance)")
+    claim_section_id: Optional[str] = Field(None, description="Section or page of the document the claim was found in")
     assessment: AssessmentCategory = Field(..., description="Evaluation outcome")
     base_score: float = Field(..., ge=0.0, le=100.0, description="Baseline score for the assessment category")
     evidence_quality_adjustment: float = Field(
@@ -214,7 +215,7 @@ class ESGIntegrityScoreResponse(BaseModel):
     )
 
     # Metadata & Governance
-    methodology_version: str = Field("1.0.0", description="Version of the scoring methodology used")
+    methodology_version: str = Field("1.1.0", description="Version of the scoring methodology used")
     assessment_timestamp: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat(),
         description="UTC timestamp of the assessment",

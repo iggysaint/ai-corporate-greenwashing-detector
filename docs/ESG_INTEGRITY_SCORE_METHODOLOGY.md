@@ -1,6 +1,6 @@
 # ESG Integrity Score Methodology
 
-**Methodology Version:** `1.0.0`  
+**Methodology Version:** `1.1.0`  
 **Audience:** Business analysts, sustainability researchers, investors, regulators, and corporate disclosure reviewers (no programming background required)
 
 ---
@@ -26,7 +26,7 @@ Every API response carries an explicit scope disclaimer. The ESG Integrity Score
 2. **A measure of total environmental or social impact.** It evaluates *disclosure integrity*, not physical emissions, labour outcomes, or ecological footprint on the ground.
 3. **Proof that a company is or is not greenwashing.** "Greenwashing" is a legal and regulatory determination involving intent and external facts. An `unsubstantiated` finding means retrieved disclosures did not establish the claim—it does **not** prove the claim is false. Conversely, a high score only reflects consistency within available disclosures.
 4. **A substitute for independent third-party ESG audits or assurance.**
-5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.0.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
+5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.1.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
 6. **Financial or investment advice.**
 
 ---
@@ -170,6 +170,7 @@ Suppose an energy/telecommunications company has 4 assessable claims in its annu
 ## 9. Treatment of Missing Information
 
 - **Minimum Assessable Claims Threshold ($N_{\min} = 3$):** At least 3 E/S/G-mapped assessable claims (not `insufficient_evidence`) are required before generating an overall score. Otherwise, `esg_integrity_score = null` and `score_status = "insufficient_data"`.
+- **Minimum Evidence Coverage (50%):** Relevant evidence must have been found for at least half of the assessed claims (`SCORE_MIN_EVIDENCE_COVERAGE`). Otherwise the overall score is `null`: because claims without evidence are excluded from the average, a high number could rest on a small minority of the claims. Pillar scores and claim results are still returned.
 - **Single-Dimension Gaps:** Missing information in one or two pillars does not assign `0` to those pillars; they remain `null` and are listed in `main_concerns` as data gaps.
 - **No Fabricated History:** The `/score/history` endpoints only return assessments actually computed during the active server session in memory, keyed by `(source_document, methodology_version)`. If no evaluation has been run, `total_records = 0` is returned.
 
@@ -191,8 +192,8 @@ Analysts should always read the **ESG Integrity Score** alongside three companio
 | :--- | :--- |
 | **`high`** | $\ge 10$ assessable E/S/G claims, **and** `evidence_coverage >= 70%`, **and** at least 2 pillars scored, **and** evaluations are not all rule-based. *Not reachable in the current free, rule-based-only platform.* |
 | **`medium`** | $\ge 5$ assessable E/S/G claims and `evidence_coverage >= 50%` (or meets `high` thresholds while using rule-based fallback). |
-| **`low`** | $3$–$4$ assessable E/S/G claims, **or** `evidence_coverage < 50%`. |
-| **`insufficient`** | Fewer than $3$ assessable E/S/G claims (score is `null`). |
+| **`low`** | $3$–$4$ assessable E/S/G claims with `evidence_coverage >= 50%`. |
+| **`insufficient`** | Fewer than $3$ assessable E/S/G claims, **or** `evidence_coverage < 50%` (score is `null`). |
 
 *Rule-Based Cap:* The platform uses no paid AI provider, so every claim is assessed by deterministic keyword/relationship heuristics rather than full reading comprehension. Confidence is therefore **capped at `medium`** (`SCORE_CAP_CONFIDENCE_FOR_RULE_BASED = True`).
 
@@ -231,7 +232,7 @@ The scoring engine applies **identical base scores, quality bands, pillar weight
 1. **Single-Filing / Document Scope:** Currently scores claims evaluated within the analysed SEC Form 10-K/10-K/A or ingested GSE annual/sustainability report. External news, satellite monitoring, or third-party databases are out of scope in Phase 8.
 2. **Rule-Based Evaluation Only:** Phase 6 evaluations use deterministic keyword heuristics rather than semantic comprehension (no paid AI provider is used). Subtle nuances in long PDF sustainability tables may be marked `unsubstantiated`.
 3. **In-Memory History:** No database persistence is implemented in Phase 8; score history clears on server restart.
-4. **No External Validation:** Methodology `1.0.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
+4. **No External Validation:** Methodology `1.1.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
 
 ---
 
@@ -243,3 +244,14 @@ Methodology changes follow **Semantic Versioning** (`MAJOR.MINOR.PATCH`):
 - **`PATCH`** (e.g. `1.0.1`): Bug fixes, wording refinements, or non-material edge-case fixes.
 
 History entries store `(document_identifier, methodology_version)`, ensuring scores from different methodology versions are distinguishable.
+
+### Changes in 1.1.0
+
+The score bands, evidence-quality adjustments, materiality weights and pillar weights are unchanged from `1.0.0`. What changed is which text is treated as a claim and as evidence. **Results from `1.0.0` are not comparable and should be re-run.**
+
+- **A claim is never evidence for itself.** The claim's own sentence, and near-identical repeats of it, are removed before evidence is searched. Under `1.0.0` a claim could be marked `supported` by its own wording, which inflated scores.
+- **Sentences ending in a number are split correctly.** "…in 2024. We aim to…" was previously read as one claim, which merged, mislabelled or lost claims.
+- **PDF lines are rebuilt into paragraphs**, and claims and evidence cite the page they came from.
+- **Percentages must be comparable to conflict.** A yearly change and a share, different years, or different emission scopes are no longer reported as contradictions.
+- **More kinds of claim are recognised**, including completed actions with a figure, money amounts, and terms used in Ghanaian reports.
+- **An overall score needs evidence for at least half of the claims** (Section 9).

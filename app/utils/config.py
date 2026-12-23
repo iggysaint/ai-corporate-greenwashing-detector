@@ -55,9 +55,12 @@ class Settings(BaseSettings):
     SCORE_WEIGHT_ENVIRONMENTAL: float = 0.40
     SCORE_WEIGHT_SOCIAL: float = 0.35
     SCORE_WEIGHT_GOVERNANCE: float = 0.25
-    SCORING_METHODOLOGY_VERSION: str = "1.0.0"
+    SCORING_METHODOLOGY_VERSION: str = "1.1.0"
     # Minimum assessable (non-insufficient-evidence, E/S/G-mapped) claims before an overall score is produced
     SCORE_MIN_ASSESSABLE_CLAIMS: int = 3
+    # Below this share (percent) of claims with any relevant evidence, no overall score is produced: a high number
+    # resting on a minority of the claims would mislead
+    SCORE_MIN_EVIDENCE_COVERAGE: float = 50.0
     # Low-materiality claims (weight below threshold) may hold at most this share of a pillar's weight
     SCORE_LOW_MATERIALITY_THRESHOLD: float = 1.0
     SCORE_LOW_MATERIALITY_MAX_SHARE: float = 0.25

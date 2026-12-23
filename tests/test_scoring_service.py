@@ -399,13 +399,14 @@ def test_confidence_high_requires_llm_sample_coverage_and_breadth():
     assert score(single).confidence == ConfidenceLevel.MEDIUM
 
 
-def test_low_coverage_lowers_confidence():
+def test_low_coverage_gives_no_overall_score():
     evals = [ev(f"s{i}", mode=EvaluationMode.LLM) for i in range(10)] + [
         ev(f"x{i}", A.INSUFFICIENT_EVIDENCE, mode=EvaluationMode.LLM) for i in range(15)
     ]
     r = score(evals)
     assert r.evidence_coverage == 40
-    assert r.confidence == ConfidenceLevel.LOW
+    assert r.confidence == ConfidenceLevel.INSUFFICIENT
+    assert r.esg_integrity_score is None
 
 
 def test_coverage_is_not_described_as_corroboration():

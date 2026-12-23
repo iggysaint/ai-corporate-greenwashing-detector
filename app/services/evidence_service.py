@@ -59,6 +59,7 @@ from app.services.document_service import DocumentService, get_document_service
 from app.services.sec_service import SECService, get_sec_service
 from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
+from app.utils.text import evidence_passages, trim_to_terms
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,8 @@ QUALIFYING_LANGUAGE_PATTERNS = [
     re.compile(r"\b(?:partially|preliminary|unverified|unaudited)\b", re.I),
     re.compile(r"\b(?:depending (?:on|upon)|to the extent (?:feasible|practicable|possible))\b", re.I),
     re.compile(r"\b(?:exceptions?|excluding|excludes?|with the exception of)\b", re.I),
+    re.compile(r"\b(?:may|might|could)\s+(?:not\s+(?:be\s+)?\w+|be\s+delayed|take\s+longer)\b", re.I),
+    re.compile(r"\b(?:not\s+yet|has\s+not|have\s+not|behind\s+(?:schedule|target)|fell\s+short|did\s+not\s+(?:meet|achieve|reach))\b", re.I),
 ]
 
 # Patterns indicating forward-looking target language (not achievement evidence)
@@ -132,8 +135,22 @@ RISK_DISCLOSURE_PATTERNS = [
     re.compile(r"\b(?:if|in\s+the\s+event\s+that)\s+(?:we|the\s+company)\s+(?:fail|are\s+unable)\b", re.I),
 ]
 
-# Sentence-level split for evidence passage segmentation
-SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])(?<!\d\.)\s+(?=[A-Z0-9\"'])")
+# A percentage can describe a change ("cut by 12%") or a level ("22% of electricity"). The two can't conflict.
+CHANGE_LANGUAGE = re.compile(
+    r"\b(?:reduc\w+|decreas\w+|declin\w+|lower\w*|cut|fell|dropp?\w*|sav(?:ed|ing)\w*|increas\w+|grew|rose|higher|improv\w+)\b", re.I
+)
+EMISSION_SCOPE = re.compile(r"\bscope\s+(\d)(?:\s*(?:,|and|&)\s*(?:scope\s+)?(\d))?", re.I)
+
+
+def _comparable_percentages(claim_text: str, passage: str) -> bool:
+    """Whether two percentages measure the same kind of thing, so that a difference could be a conflict."""
+    if bool(CHANGE_LANGUAGE.search(claim_text)) != bool(CHANGE_LANGUAGE.search(passage)):
+        return False
+    claim_years, passage_years = _extract_years(claim_text), _extract_years(passage)
+    if claim_years and passage_years and not claim_years & passage_years:
+        return False
+    scopes = [{d for m in EMISSION_SCOPE.findall(t) for d in m if d} for t in (claim_text, passage)]
+    return not (scopes[0] and scopes[1] and scopes[0] != scopes[1])
 
 
 def _matches_term(term: str, text: str) -> bool:
@@ -212,7 +229,7 @@ def _extract_claim_concepts(claim: Claim) -> Tuple[List[str], List[str]]:
         "while", "time", "date", "period", "years", "ended", "item", "table",
         "materially", "adversely", "affect", "affects", "affected", "price",
         "stock", "occur", "occurs", "occurred", "partner", "partners",
-        "reputation", "relies",
+        "reputation", "relies", "across", "which", "during", "through", "each", "every",
     }
     for token in re.split(r"[\s\-–—,;:()\[\]\"'\.]+", claim.claim_text.lower()):
         token_clean = re.sub(r"[^a-z0-9%]+", "", token)
@@ -499,6 +516,8 @@ class EvidenceService:
                 claim_pct is not None
                 and evidence_pct is not None
                 and abs(claim_pct - evidence_pct) > 20.0
+                and claim.target_value.lower() not in text_lower
+                and _comparable_percentages(claim.claim_text, passage_text)
             ):
                 # Guard against differing reporting years
                 passage_years = _extract_years(passage_text)
@@ -648,7 +667,12 @@ class EvidenceService:
         for section in sections_to_search:
             # Search at paragraph level within each section
             # Supports both double-newline and single-newline separated paragraphs
-            paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\r?\n", section.text) if p.strip()]
+            # The claim's own sentence is removed: a statement is never evidence for itself
+            paragraphs = [
+                passage
+                for block in re.split(r"\n\s*\n|\r?\n", section.text)
+                for passage in evidence_passages(block, claim.claim_text)
+            ]
             section_offset = 0
 
             for para_clean in paragraphs:
@@ -685,6 +709,9 @@ class EvidenceService:
                 if score < MIN_RELEVANCE_THRESHOLD or not has_substantive_match:
                     section_offset += para_len
                     continue
+
+                para_clean = trim_to_terms(para_clean, terms)
+                para_lower = para_clean.lower()
 
                 # Deduplication: normalize text for fingerprint
                 norm_text = re.sub(r"[^a-z0-9]", "", para_clean[:200].lower())

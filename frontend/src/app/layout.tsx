@@ -1,46 +1,30 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans, Source_Serif_4 } from "next/font/google";
-import { AppShell } from "@/components/shell/app-shell";
-import { WorkspaceProvider } from "@/components/providers/workspace-provider";
+import { Literata, Schibsted_Grotesk } from "next/font/google";
+import { Footer, Header } from "@/components/header";
+import { WorkspaceProvider } from "@/components/workspace";
 import "./globals.css";
 
-const plexSans = IBM_Plex_Sans({
-  variable: "--font-plex-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
-const plexMono = IBM_Plex_Mono({
-  variable: "--font-plex-mono",
-  subsets: ["latin"],
-  weight: ["400", "500"],
-});
-
-const sourceSerif = Source_Serif_4({
-  variable: "--font-source-serif",
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-});
+const sans = Schibsted_Grotesk({ variable: "--font-schibsted", subsets: ["latin", "latin-ext"] });
+const doc = Literata({ variable: "--font-literata", subsets: ["latin", "latin-ext"] });
 
 export const metadata: Metadata = {
-  title: {
-    default: "ESG Integrity Intelligence",
-    template: "%s · ESG Integrity Intelligence",
-  },
+  title: { default: "Substantia: are ESG claims backed up?", template: "%s | Substantia" },
   description:
-    "Evidence-based analysis of disclosed corporate sustainability claims with transparent ESG Integrity Scores for SEC and Ghana Stock Exchange issuers.",
+    "Read a company's sustainability claims beside the evidence in its own published report. For US SEC filings and Ghana Stock Exchange companies.",
 };
 
-export const viewport: Viewport = {
-  themeColor: "#0c1b2a",
-};
+export const viewport: Viewport = { themeColor: "#063c49" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${plexSans.variable} ${plexMono.variable} ${sourceSerif.variable} antialiased`}>
+    <html lang="en" className={`${sans.variable} ${doc.variable} antialiased`}>
       <body>
         <WorkspaceProvider>
-          <AppShell>{children}</AppShell>
+          <Header />
+          <main id="main" className="mx-auto max-w-[1240px] px-4 sm:px-8">
+            {children}
+          </main>
+          <Footer />
         </WorkspaceProvider>
       </body>
     </html>

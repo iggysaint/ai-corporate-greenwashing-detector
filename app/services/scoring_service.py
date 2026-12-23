@@ -307,6 +307,15 @@ class ScoringService:
                 f"Only {len(assessable)} assessable claim(s) mapped to E/S/G; at least {min_claims} are required "
                 "before an overall score is produced. This reflects limited disclosure data, not a low score."
             )
+        elif evidence_coverage < s.SCORE_MIN_EVIDENCE_COVERAGE:
+            overall = None
+            status = ScoreStatus.INSUFFICIENT_DATA
+            confidence = ConfidenceLevel.INSUFFICIENT
+            insufficient_reason = (
+                f"Relevant evidence was found for only {evidence_coverage:g}% of the claims; at least "
+                f"{s.SCORE_MIN_EVIDENCE_COVERAGE:g}% is needed before an overall score is produced. A score based on "
+                "the remaining minority of claims would be misleading."
+            )
         else:
             overall = _round_score(
                 sum(pillar_eff[p] * raw_pillar_scores[p] for p in pillar_eff) / eff_total
@@ -369,6 +378,7 @@ class ScoringService:
                 "low_materiality_max_share": s.SCORE_LOW_MATERIALITY_MAX_SHARE,
                 "pillar_base_weights": base_weights,
                 "min_assessable_claims": min_claims,
+                "min_evidence_coverage": s.SCORE_MIN_EVIDENCE_COVERAGE,
                 "confidence_capped_for_rule_based": s.SCORE_CAP_CONFIDENCE_FOR_RULE_BASED and all_rule_based,
                 "rounding": "scores and percentages rounded to whole numbers",
             },
@@ -407,6 +417,7 @@ class ScoringService:
             claim_type=ev.claim_type,
             category=ev.category,
             category_group=ev.category_group,
+            claim_section_id=ev.claim_section_id,
             assessment=ev.assessment,
             base_score=base,
             evidence_quality_adjustment=adjustment,

@@ -178,13 +178,14 @@ class LLMService:
                 claim_type=claim.claim_type,
                 category=claim.category,
                 category_group=claim.category_group,
+                claim_section_id=claim.section_id,
                 assessment=AssessmentCategory.INSUFFICIENT_EVIDENCE,
                 confidence=EvaluationConfidence.HIGH,
                 reasoning=(
-                    "[Rule-Based Evaluation] No relevant evidence passages were identified in the filing "
+                    "[Rule-Based Evaluation] No relevant evidence passages were identified in the document "
                     "to substantiate or evaluate this claim."
                 ),
-                caveats=["No matching disclosures found in filing."],
+                caveats=["No matching passage found in the document."],
                 referenced_evidence=[],
                 evaluation_mode=EvaluationMode.RULE_BASED,
                 model_name=None,
@@ -201,7 +202,7 @@ class LLMService:
                 section_id=top_contra.section_id,
                 relevance_score=top_contra.relevance_score,
                 relationship=top_contra.relationship,
-                quote=top_contra.evidence_text[:300],
+                quote=top_contra.evidence_text[:500],
             )
             return ClaimEvaluation(
                 evaluation_id=eval_id,
@@ -212,13 +213,14 @@ class LLMService:
                 claim_type=claim.claim_type,
                 category=claim.category,
                 category_group=claim.category_group,
+                claim_section_id=claim.section_id,
                 assessment=AssessmentCategory.INCONSISTENT,
                 confidence=EvaluationConfidence.HIGH,
                 reasoning=(
-                    f"[Rule-Based Evaluation] SEC filing disclosures report conflicting data regarding this claim "
+                    f"[Rule-Based Evaluation] The document reports conflicting data regarding this claim "
                     f"in section {top_contra.section_title}. The disclosed figures or statements indicate a material divergence."
                 ),
-                caveats=["Conflicting disclosure identified in filing."],
+                caveats=["Conflicting disclosure identified in the document."],
                 referenced_evidence=[ref],
                 evaluation_mode=EvaluationMode.RULE_BASED,
                 model_name=None,
@@ -240,7 +242,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in supporting_items[:2]
                 ]
@@ -256,13 +258,14 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.PARTIALLY_SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
-                            f"[Rule-Based Evaluation] Disclosed SEC data corroborates the reported {cat_str} achievement "
+                            f"[Rule-Based Evaluation] The document corroborates the reported {cat_str} achievement "
                             f"in {top_sup.section_title}, but accompanying disclosures specify operational qualifications, scope limitations, or caveats."
                         ),
-                        caveats=[f"Filing specifies scope qualification: {caveat_text}"],
+                        caveats=[f"Document specifies scope qualification: {caveat_text}"],
                         referenced_evidence=refs,
                         evaluation_mode=EvaluationMode.RULE_BASED,
                         model_name=None,
@@ -277,6 +280,7 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.SUPPORTED,
                         confidence=EvaluationConfidence.HIGH if top_sup.relevance_score >= 0.50 else EvaluationConfidence.MEDIUM,
                         reasoning=(
@@ -297,7 +301,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in (contextual_items or qualifying_items)[:1]
                 ]
@@ -310,14 +314,15 @@ class LLMService:
                     claim_type=claim.claim_type,
                     category=claim.category,
                     category_group=claim.category_group,
+                    claim_section_id=claim.section_id,
                     assessment=AssessmentCategory.UNSUBSTANTIATED,
                     confidence=EvaluationConfidence.HIGH,
                     reasoning=(
-                        f"[Rule-Based Evaluation] While the filing addresses {cat_str} in related contexts, "
+                        f"[Rule-Based Evaluation] While the document addresses {cat_str} in related contexts, "
                         f"it provides no verifiable performance metrics or completed milestones substantiating "
                         f"that this specific achievement was realized."
                     ),
-                    caveats=[f"Filing lacks measurable achievement or progress metrics for {cat_str}."],
+                    caveats=[f"The document lacks measurable achievement or progress metrics for {cat_str}."],
                     referenced_evidence=refs,
                     evaluation_mode=EvaluationMode.RULE_BASED,
                     model_name=None,
@@ -333,7 +338,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in supporting_items[:2]
                 ]
@@ -349,6 +354,7 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.PARTIALLY_SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
@@ -370,11 +376,12 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
                             f"[Rule-Based Evaluation] The forward-looking {cat_str} commitment is formally acknowledged "
-                            f"and affirmed in the company's regulatory filing disclosures in {top_sup.section_title}."
+                            f"and affirmed in the company's disclosures in {top_sup.section_title}."
                         ),
                         caveats=[],
                         referenced_evidence=refs,
@@ -388,7 +395,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in (contextual_items or qualifying_items)[:1]
                 ]
@@ -401,13 +408,14 @@ class LLMService:
                     claim_type=claim.claim_type,
                     category=claim.category,
                     category_group=claim.category_group,
+                    claim_section_id=claim.section_id,
                     assessment=AssessmentCategory.UNSUBSTANTIATED,
                     confidence=EvaluationConfidence.MEDIUM,
                     reasoning=(
-                        f"[Rule-Based Evaluation] The claim states a forward-looking {cat_str} commitment, but the filing disclosures "
+                        f"[Rule-Based Evaluation] The claim states a forward-looking {cat_str} commitment, but the document's disclosures "
                         f"provide no formal target milestones, implementation details, or roadmaps."
                     ),
-                    caveats=[f"Filing contains no formal commitment or milestone targets for {cat_str}."],
+                    caveats=[f"The document contains no formal commitment or milestone targets for {cat_str}."],
                     referenced_evidence=refs,
                     evaluation_mode=EvaluationMode.RULE_BASED,
                     model_name=None,
@@ -423,7 +431,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in supporting_items[:2]
                 ]
@@ -438,11 +446,12 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.PARTIALLY_SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
                             f"[Rule-Based Evaluation] The company's {cat_str} policy framework is active in {top_sup.section_title}, "
-                            f"but filing disclosures cite compliance exceptions, operational violations, or enforcement challenges."
+                            f"but disclosures cite compliance exceptions, operational violations, or enforcement challenges."
                         ),
                         caveats=[
                             f"Filing notes policy compliance challenges: {caveat_text}",
@@ -462,15 +471,16 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
                             f"[Rule-Based Evaluation] The company's {cat_str} policy commitment is affirmed "
                             f"by formal disclosures in {top_sup.section_title}. Note that while this verifies the existence "
-                            f"of the corporate policy, the filing does not report quantitative performance or representation outcome metrics."
+                            f"of the corporate policy, the document does not report quantitative performance or representation outcome metrics."
                         ),
                         caveats=[
-                            "Documented policy confirms corporate commitment, but filing lacks quantitative workforce representation or performance outcome data."
+                            "Documented policy confirms corporate commitment, but the document lacks quantitative workforce representation or performance outcome data."
                         ],
                         referenced_evidence=refs,
                         evaluation_mode=EvaluationMode.RULE_BASED,
@@ -486,12 +496,13 @@ class LLMService:
                     claim_type=claim.claim_type,
                     category=claim.category,
                     category_group=claim.category_group,
+                    claim_section_id=claim.section_id,
                     assessment=AssessmentCategory.UNSUBSTANTIATED,
                     confidence=EvaluationConfidence.MEDIUM,
                     reasoning=(
                         f"[Rule-Based Evaluation] Filing lacks documentation or verification of the claimed {cat_str} policy standard."
                     ),
-                    caveats=[f"Policy standard for {cat_str} not documented in filing."],
+                    caveats=[f"Policy standard for {cat_str} not documented in the document."],
                     referenced_evidence=[],
                     evaluation_mode=EvaluationMode.RULE_BASED,
                     model_name=None,
@@ -506,7 +517,7 @@ class LLMService:
                     section_id=top_sup.section_id,
                     relevance_score=top_sup.relevance_score,
                     relationship=top_sup.relationship,
-                    quote=top_sup.evidence_text[:300],
+                    quote=top_sup.evidence_text[:500],
                 )
             ]
             return ClaimEvaluation(
@@ -518,6 +529,7 @@ class LLMService:
                 claim_type=claim.claim_type,
                 category=claim.category,
                 category_group=claim.category_group,
+                claim_section_id=claim.section_id,
                 assessment=AssessmentCategory.SUPPORTED,
                 confidence=EvaluationConfidence.LOW,
                 reasoning=f"[Rule-Based Evaluation] General sustainability assertion regarding {cat_str} supported by affirmative context in {top_sup.section_title}.",
@@ -536,6 +548,7 @@ class LLMService:
             claim_type=claim.claim_type,
             category=claim.category,
             category_group=claim.category_group,
+            claim_section_id=claim.section_id,
             assessment=AssessmentCategory.UNSUBSTANTIATED,
             confidence=EvaluationConfidence.LOW,
             reasoning=f"[Rule-Based Evaluation] Contextual disclosures exist regarding {cat_str} but do not substantiate the claim.",

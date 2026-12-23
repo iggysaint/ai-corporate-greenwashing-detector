@@ -1,0 +1,133 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useId, useMemo, useState } from "react";
+import { api } from "@/lib/api/endpoints";
+import type { MarketId } from "@/lib/api/types";
+import { MARKETS } from "@/lib/format";
+import { useApiQuery } from "@/lib/hooks/use-api";
+import { companyHref } from "@/lib/links";
+import { cn } from "@/lib/utils";
+import { validateTicker } from "@/lib/validation";
+import { Button, ErrorNote, Field, Loading, textLink } from "./ui";
+
+/** Choose a market, then type a US ticker or pick from the Ghana Stock Exchange list. */
+export function Finder() {
+  const router = useRouter();
+  const name = useId();
+  const [market, setMarket] = useState<MarketId>("gh_gse");
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const ghana = market === "gh_gse";
+  const list = useApiQuery(ghana ? "gse-companies" : null, (signal) => api.gseCompanies({ signal }));
+
+  const matches = useMemo(() => {
+    const needle = text.trim().toLowerCase();
+    return [...(list.data?.companies ?? [])]
+      .filter((c) => !needle || c.ticker.toLowerCase().includes(needle) || c.company_name.toLowerCase().includes(needle))
+      .sort((a, b) => a.company_name.localeCompare(b.company_name));
+  }, [list.data, text]);
+
+  function open(raw: string) {
+    const result = validateTicker(raw, market);
+    if (result.ok) router.push(companyHref(market, result.value));
+    else setError(result.error);
+  }
+
+  return (
+    <form
+      noValidate
+      className="mt-8"
+      onSubmit={(e) => {
+        e.preventDefault();
+        open(ghana && matches.length === 1 ? matches[0].ticker : text);
+      }}
+    >
+      <fieldset>
+        <legend className="mb-1 font-semibold">Market</legend>
+        <div className="flex">
+          {(["gh_gse", "us_sec"] as const).map((m) => (
+            <label
+              key={m}
+              className={cn(
+                "flex min-h-11 flex-1 cursor-pointer items-center justify-center border border-ink-soft px-3 first:rounded-l-[5px] last:rounded-r-[5px] last:border-l-0 has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-petrol",
+                market === m ? "bg-ink font-semibold text-white" : "hover:bg-desk",
+              )}
+            >
+              <input
+                type="radio"
+                name={name}
+                className="sr-only"
+                checked={market === m}
+                onChange={() => {
+                  setMarket(m);
+                  setText("");
+                  setError(null);
+                }}
+              />
+              {MARKETS[m].name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="mt-4 flex items-start gap-2">
+        <Field
+          key={market}
+          className="min-w-0 flex-1"
+          label={ghana ? "Company name or ticker" : "Ticker symbol"}
+          hint={ghana ? undefined : "The exact symbol, such as AAPL or BRK-B. Names can't be searched for US companies."}
+          error={error}
+          value={text}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+          }}
+        />
+        <Button type="submit" className="mt-7">
+          Open
+        </Button>
+      </div>
+
+      {ghana ? (
+        <div className="mt-3" aria-live="polite">
+          {list.status === "error" ? (
+            <ErrorNote error={list.error} onRetry={list.reload}>
+              <p className="mt-1">You can still type an exact ticker, such as MTNGH.</p>
+            </ErrorNote>
+          ) : list.status !== "success" ? (
+            <Loading>Loading companies on the Ghana Stock Exchange</Loading>
+          ) : matches.length === 0 ? (
+            <p className="py-3">No listed company matches &ldquo;{text}&rdquo;.</p>
+          ) : (
+            <ul className="max-h-[19rem] overflow-y-auto border-y border-ink">
+              {matches.map((c) => (
+                <li key={c.ticker} className="border-b border-desk-deep last:border-0">
+                  <Link href={companyHref("gh_gse", c.ticker)} className="flex justify-between gap-4 px-2 py-2.5 hover:bg-desk focus-visible:-outline-offset-2">
+                    <span className="font-semibold">{c.company_name}</span>
+                    {c.company_name !== c.ticker ? <span className="text-ink-soft">{c.ticker}</span> : null}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <p className="mt-4">
+          Try{" "}
+          {["AAPL", "MSFT", "GOOGL"].map((t, i) => (
+            <span key={t}>
+              {i === 1 ? ", " : i === 2 ? " or " : ""}
+              <Link href={companyHref("us_sec", t)} className={textLink}>
+                {t}
+              </Link>
+            </span>
+          ))}
+          .
+        </p>
+      )}
+    </form>
+  );
+}

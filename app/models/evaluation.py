@@ -70,6 +70,7 @@ class ClaimEvaluation(BaseModel):
     claim_type: str = Field(..., description="Claim type: target, achievement, current_state, policy, general")
     category: str = Field(..., description="Thematic ESG category")
     category_group: str = Field(..., description="Pillar: environmental, social, governance")
+    claim_section_id: Optional[str] = Field(None, description="Section or page of the document the claim was found in")
 
     # Assessment details
     assessment: AssessmentCategory = Field(

@@ -332,7 +332,7 @@ def test_policy_vs_performance_differentiation_reasoning() -> None:
     # Must explicitly state policy commitment is affirmed
     assert "inclusion policy commitment is affirmed" in evaluation.reasoning
     # Must explicitly note that policy does not establish quantitative outcome metrics
-    assert "filing does not report quantitative performance or representation outcome metrics" in evaluation.reasoning
+    assert "document does not report quantitative performance or representation outcome metrics" in evaluation.reasoning
     # Caveat must be present
     assert any("lacks quantitative workforce representation" in c for c in evaluation.caveats)
 
