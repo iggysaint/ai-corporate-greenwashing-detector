@@ -357,15 +357,27 @@ def test_get_company_by_ticker_not_found():
         service.get_company_by_ticker("UNKNOWN")
 
 
-def test_get_listed_companies_connection_error():
-    """GSEService raises GSEConnectionError on network failure."""
+def test_saved_list_is_used_when_the_live_service_is_down():
+    """The site stays usable, says the list is a saved one, and doesn't make every visitor wait for the timeout."""
     mock_client = MagicMock(spec=httpx.Client)
     mock_client.get.side_effect = httpx.ConnectError("Connection refused")
-
     service = GSEService(http_client=mock_client)
 
-    with pytest.raises(GSEConnectionError, match="Unable to connect"):
-        service.get_listed_companies()
+    listing = service.get_listed_companies()
+    assert listing.saved_list is True
+    assert {"MTNGH", "GCB", "GOIL"} <= {c.ticker for c in listing.companies}
+    assert service.get_company_by_ticker("MTNGH").sector == "Telecommunications"
+    assert len(service.discover_company_documents("MTNGH").documents) == 3
+    with pytest.raises(GSEConnectionError):
+        service.get_company_by_ticker("ZZZZ")
+    assert mock_client.get.call_count == 1
+
+
+def test_live_symbols_get_full_names():
+    service = _mock_gse_service_with_list(MOCK_KWAYISI_LIVE_LISTING)
+    listing = service.get_listed_companies()
+    assert listing.saved_list is False
+    assert {c.ticker: c.company_name for c in listing.companies}["GCB"] == "GCB Bank PLC"
 
 
 def test_get_listed_companies_malformed_response():

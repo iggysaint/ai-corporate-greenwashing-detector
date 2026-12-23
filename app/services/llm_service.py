@@ -57,7 +57,7 @@ NON_SUSTAINABILITY_PATTERNS: List[Tuple[re.Pattern, str]] = [
     # Financial / Capital allocation / Dividends
     (
         re.compile(
-            r"\b(?:dividend|repurchase\s+of\s+shares|share\s+repurchase|capital\s+return|capital\s+allocation)\b",
+            r"\b(?:dividends?|repurchase\s+of\s+shares|share\s+repurchase|capital\s+return|capital\s+allocation)\b",
             re.I,
         ),
         "capital_allocation",
@@ -69,6 +69,26 @@ NON_SUSTAINABILITY_PATTERNS: List[Tuple[re.Pattern, str]] = [
             re.I,
         ),
         "financial_accounting",
+    ),
+    # Pay plans, share awards and hiring conditions
+    (
+        re.compile(
+            r"\b(?:stock-based|share-based|equity\s+awards?|restricted\s+stock|rsus?|vest(?:s|ed|ing)?|stock\s+options?|"
+            r"performance\s+share|bonus(?:es)?|pension|severance|competitive\s+market\s+for)\b",
+            re.I,
+        ),
+        "compensation_or_hiring",
+    ),
+    # Information security, which is reported in its own section and isn't an ESG claim here
+    (re.compile(r"\b(?:cyber\s?-?\s?ecurity|cybersecurity|cyber|malware|ransomware|data\s+breach(?:es)?)\b", re.I), "cybersecurity"),
+    # Warnings and conditions: "If we fail to...", "may not always comply", "violations occur"
+    (
+        re.compile(
+            r"^(?:if|unless|although|while|however,?\s+if|failure\s+to)\b|\b(?:may|might|could)\s+(?:not|fail|be\s+unable|harm|adversely|result)\b|"
+            r"\bfail(?:s|ed|ure)?\s+to\b|\bviolations?\s+(?:occur|may)\b|\bnot\s+had\s+a\s+material\b",
+            re.I,
+        ),
+        "warning_or_condition",
     ),
 ]
 

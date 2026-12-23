@@ -177,3 +177,21 @@ def test_an_unrelated_caveat_does_not_weaken_a_claim():
     result = _assess(FILLER, claim, "Community health spending came to GHS 25 million.", FILLER,
                      "Branch opening hours are subject to community events.")
     assert result[claim].assessment == AssessmentCategory.SUPPORTED
+
+
+@pytest.mark.parametrize("text", [
+    "The Company operates in a highly competitive market for skilled employees, critical to achieving its strategic initiatives.",
+    "We intend to continue returning capital to shareholders in the form of dividends declared by our Board of Directors.",
+    "If we fail to achieve our carbon emissions goals, our reputation could suffer.",
+    "While the Company relies on partners to adhere to its supplier code of conduct, violations occur from time to time.",
+    "Our employees receive restricted stock that vested in 2024 and we achieved 12 grants.",
+])
+def test_ordinary_business_text_is_not_a_claim(text):
+    """Sentences like these, from real 10-K filings, were once scored as sustainability claims."""
+    assert _assess(FILLER, text) == {}
+
+
+def test_sharing_only_the_topic_is_not_support():
+    claim = "We are committed to building an inclusive culture that supports the growth of our employees."
+    result = _assess(FILLER, claim, "Payments to tax authorities for employees were settled in cash and employees were notified in 2024.")
+    assert result[claim].assessment != AssessmentCategory.SUPPORTED

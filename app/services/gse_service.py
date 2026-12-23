@@ -39,6 +39,7 @@ from app.models.market import (
     SourceOrigin,
 )
 from app.services.claims_service import ClaimsService, get_claims_service
+from app.services.gse_directory import SAVED_COMPANIES
 from app.services.evidence_service import EvidenceService, get_evidence_service
 from app.services.llm_service import LLMService, get_llm_service
 from app.utils.cache import BoundedCache
@@ -71,7 +72,10 @@ MAX_PDF_PARSE_SECONDS = 150.0
 MAX_COMPANIES = 200
 
 # Timeout for external HTTP requests
-GSE_REQUEST_TIMEOUT = 20.0
+GSE_REQUEST_TIMEOUT = 12.0
+GSE_CONNECT_TIMEOUT = 4.0
+# After a failed connection, use the saved list for this long instead of making every visitor wait
+GSE_RETRY_AFTER_SECONDS = 600.0
 
 # Ghana-specific ESG sector keywords for contextual enrichment
 GHANA_ESG_SECTORS = {
@@ -265,7 +269,8 @@ class GSEService:
         self.settings = settings or get_settings()
         self._custom_client = http_client is not None
         self._client = http_client or httpx.Client(
-            timeout=httpx.Timeout(GSE_REQUEST_TIMEOUT, connect=10.0),
+            timeout=httpx.Timeout(GSE_REQUEST_TIMEOUT, connect=GSE_CONNECT_TIMEOUT),
+            transport=httpx.HTTPTransport(local_address="0.0.0.0"),  # IPv4: cloud hosts often have no IPv6 route
             headers={
                 "User-Agent": GSE_USER_AGENT,
                 "Accept": "application/json",
@@ -280,6 +285,7 @@ class GSEService:
         # In-memory caches
         self._company_cache: Dict[str, GSECompany] = BoundedCache(512)
         self._listing_cache: Optional[List[GSECompany]] = None
+        self._live_retry_at = 0.0
         self._document_cache: Dict[str, MarketDocument] = BoundedCache(24)
 
     def close(self) -> None:
@@ -297,6 +303,7 @@ class GSEService:
         """Clear all in-memory caches."""
         self._company_cache.clear()
         self._listing_cache = None
+        self._live_retry_at = 0.0
         self._document_cache.clear()
 
     # ──────────────────────────────────────────────────────
@@ -375,22 +382,17 @@ class GSEService:
                 total_count=len(self._listing_cache),
             )
 
+        if time.monotonic() < self._live_retry_at:
+            return self._saved_listing()
         try:
             response = self._client.get(GSE_API_EQUITIES_URL)
             response.raise_for_status()
-        except httpx.ConnectError as err:
-            raise GSEConnectionError(f"Unable to connect to GSE API: {err}") from err
-        except httpx.TimeoutException as err:
-            raise GSEConnectionError(f"GSE API request timed out: {err}") from err
-        except httpx.HTTPStatusError as err:
-            raise GSEServiceError(f"GSE API returned HTTP {err.response.status_code}: {err}") from err
-
-        try:
             data = response.json()
-        except Exception as err:
-            raise GSEServiceError(f"GSE API returned non-JSON response: {err}") from err
+        except (httpx.HTTPError, ValueError) as err:
+            self._pause_live(err)
+            return self._saved_listing()
 
-        companies = self._parse_equities_response(data)
+        companies = [self._with_saved_details(c) for c in self._parse_equities_response(data)]
         self._listing_cache = companies
 
         # Populate individual company cache
@@ -401,6 +403,26 @@ class GSEService:
             companies=companies,
             total_count=len(companies),
         )
+
+    def _pause_live(self, err: Exception) -> None:
+        logger.warning("Live GSE listings unavailable, using the saved list: %s", err)
+        self._live_retry_at = time.monotonic() + GSE_RETRY_AFTER_SECONDS
+
+    @staticmethod
+    def _saved_company(ticker: str) -> Optional[GSECompany]:
+        entry = SAVED_COMPANIES.get(ticker)
+        return GSECompany(ticker=ticker, company_name=entry[0], sector=entry[1]) if entry else None
+
+    def _saved_listing(self) -> GSECompanyListResponse:
+        companies = [self._saved_company(t) for t in SAVED_COMPANIES]
+        return GSECompanyListResponse(companies=companies, total_count=len(companies), saved_list=True)
+
+    def _with_saved_details(self, company: GSECompany) -> GSECompany:
+        """The live list often gives the symbol in place of the name; fill in the real one when it is known."""
+        saved = self._saved_company(company.ticker)
+        if saved and company.company_name == company.ticker:
+            return company.model_copy(update={"company_name": saved.company_name, "sector": company.sector or saved.sector})
+        return company
 
     def get_company_by_ticker(self, ticker: str) -> GSECompany:
         """Look up a GSE company by its ticker symbol.
@@ -418,6 +440,12 @@ class GSEService:
         cached = self._company_cache.get(clean_ticker)
         if cached and (cached.sector or cached.shares_outstanding or cached.company_name != clean_ticker):
             return cached
+
+        saved = self._saved_company(clean_ticker)
+        if time.monotonic() < self._live_retry_at:
+            if saved:
+                return saved
+            raise GSEConnectionError("The Ghana Stock Exchange listings service can't be reached right now.")
 
         # Try specific equity endpoint to get enriched metadata
         try:
@@ -446,9 +474,10 @@ class GSEService:
             )
 
         except (httpx.ConnectError, httpx.TimeoutException) as err:
-            if cached:
-                return cached
-            raise GSEConnectionError(f"Unable to connect to GSE API: {err}") from err
+            self._pause_live(err)
+            if cached or saved:
+                return cached or saved
+            raise GSEConnectionError("The Ghana Stock Exchange listings service can't be reached right now.") from err
         except GSECompanyNotFoundError:
             raise
         except GSEServiceError:

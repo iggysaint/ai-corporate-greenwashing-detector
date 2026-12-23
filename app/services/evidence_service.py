@@ -183,6 +183,17 @@ def _same_named_policy(claim_text: str, passage: str) -> bool:
     return any(n in text for n in names)
 
 
+def _shares_substance(terms: List[str], category: str, matched: List[str]) -> bool:
+    """Whether a passage is about the same specific thing as the claim, beyond the general topic.
+
+    Two sentences that both mention "employees" are not evidence for each other.
+    """
+    generic = set(category.lower().replace("_", " ").split()) | {t.rstrip("s") for t in category.lower().split("_")}
+    specific = [t for t in terms if t not in generic and t.rstrip("s") not in generic and not t.isdigit()]
+    shared = [t for t in matched if t in specific]
+    return len(shared) >= 3 and len(shared) >= 0.25 * len(specific)
+
+
 def _comparable_percentages(claim_text: str, passage: str) -> bool:
     """Whether two percentages measure the same kind of thing, so that a difference could be a conflict."""
     if bool(CHANGE_LANGUAGE.search(claim_text)) != bool(CHANGE_LANGUAGE.search(passage)):
@@ -580,6 +591,7 @@ class EvidenceService:
 
         # A claim that states a figure needs that figure confirmed. Talking about the same topic with a different
         # number, or none, is context rather than support.
+        same_substance = _shares_substance(_extract_claim_concepts(claim)[1], claim.category, matched_terms)
         states_figure = bool(claim.target_value) and _plain_number(claim.target_value) is not None
         figure_confirmed = states_figure and _figure_matches(claim, passage_text)
         past_claim = claim.claim_type in ("achievement", "current_state")
@@ -589,7 +601,7 @@ class EvidenceService:
 
         # ── SUPPORTING / QUALIFYING detection ─────────────────────────
         # Conservative requirement: reasonable relevance + metric presence + alignment
-        if relevance_score >= 0.30 and matched_terms:
+        if relevance_score >= 0.30 and matched_terms and (figure_confirmed or same_substance):
             claim_metric_words = [w for w in (claim.metric or "").lower().split() if len(w) > 3]
             metric_present = not claim_metric_words or all(
                 _matches_term(w, text_lower)
@@ -627,7 +639,7 @@ class EvidenceService:
 
         # ── QUALIFYING detection (when not directly supporting) ─────────
         # A caveat only limits a claim it is clearly about; a loosely related one is just context
-        if has_qualifying_language and relevance_score >= 0.30:
+        if has_qualifying_language and relevance_score >= 0.30 and len(matched_terms) >= 2:
             if claim.claim_type in ("target", "achievement", "current_state"):
                 return EvidenceRelationship.QUALIFYING
 
@@ -727,7 +739,7 @@ class EvidenceService:
             for para_clean in paragraphs:
                 para_len = len(para_clean) + 1
 
-                if len(para_clean) < MIN_PASSAGE_LENGTH:
+                if len(para_clean) < MIN_PASSAGE_LENGTH or para_clean.count("|") >= 3:  # too short, or a table row
                     section_offset += para_len
                     continue
 
