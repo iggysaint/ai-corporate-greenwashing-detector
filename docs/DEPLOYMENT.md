@@ -30,6 +30,8 @@ You'll create two Vercel projects from this one GitHub repository: first the **A
 
 ## 3. Let the website talk to the API
 
+The API already accepts `https://substantia-seven.vercel.app` (`WEBSITE_URL` in `app/utils/config.py`). Only do this step if your website has a different address:
+
 1. In the **API** project, open **Settings > Environment Variables**.
 2. Add `CORS_ALLOW_ORIGINS` with the website's address, for example `https://substantia.vercel.app` (no slash at the end).
 3. Open **Deployments**, choose the latest one, and click **Redeploy**. Settings only apply to new deployments.
@@ -44,7 +46,7 @@ You'll create two Vercel projects from this one GitHub repository: first the **A
 
 | What you see | What to do |
 | --- | --- |
-| "Can't reach the analysis server" | `CORS_ALLOW_ORIGINS` must match the website's address exactly, and the API must be redeployed after adding it |
+| "Can't reach the analysis server" | The website's address must match `WEBSITE_URL`, or `CORS_ALLOW_ORIGINS` if you set it, exactly. Redeploy the API after changing a setting |
 | The website build stops with "Set NEXT_PUBLIC_API_BASE_URL" | Add it to the website project, starting with `https://`, and redeploy |
 | US companies fail but Ghana works | Check `SEC_USER_AGENT`. The SEC can also refuse requests from cloud servers |
 | A report can't be downloaded | Some company sites block cloud servers. Try the same report on your own computer |

@@ -11,6 +11,9 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 # exactly one entry can be trusted there.
 ON_VERCEL = os.environ.get("VERCEL") == "1"
 
+# The public website. On Vercel it is the only site allowed to call the API unless CORS_ALLOW_ORIGINS is set.
+WEBSITE_URL = "https://substantia-seven.vercel.app"
+
 
 class Settings(BaseSettings):
     """Application configuration settings for Substantia."""
@@ -74,7 +77,7 @@ class Settings(BaseSettings):
 
     # CORS Configuration (for local and deployed frontend clients)
     # Accepts a JSON list or a comma-separated string.
-    CORS_ALLOW_ORIGINS: Annotated[list[str], NoDecode] = [
+    CORS_ALLOW_ORIGINS: Annotated[list[str], NoDecode] = [WEBSITE_URL] if ON_VERCEL else [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://localhost:5173",
