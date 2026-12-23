@@ -1,4 +1,4 @@
-"""Domain exceptions for AI Corporate Greenwashing Detector."""
+"""Domain exceptions for Substantia."""
 
 
 class GreenwashingDetectorError(Exception):

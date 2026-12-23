@@ -67,7 +67,7 @@ function ClaimDetail({ claim, documentUrl }: { claim: ClaimScoreDetail; document
       <div className="grid gap-8 md:grid-cols-2">
         <section>
           <h3 className="text-lg font-bold">Why this verdict</h3>
-          <p className="mt-2 break-words">{claim.reasoning.replace(/^\[[^\]]*\]\s*/, "")}</p>
+          <p className="mt-2 break-words">{claim.reasoning.replace(/^\[[^\]]*\]\s*/, "").replace(/\bin (?:section )?(page \d+)/g, "on $1")}</p>
           {claim.caveats.length > 0 ? (
             <>
               <h4 className="mt-4 font-semibold">Limits noted</h4>

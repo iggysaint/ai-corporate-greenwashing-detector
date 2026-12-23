@@ -1,19 +1,16 @@
-# CLAUDE.md — AI Corporate Greenwashing Detector
+# CLAUDE.md — Substantia
 
 Standing instructions for any AI session working in this repository. The code is the source of truth wherever it
 differs from this file. Continue the existing project: do not restart it, start new phases, or add unrelated features.
 
 ## Product
 
-**ESG Integrity Intelligence** analyses corporate sustainability claims against the evidence in companies' own
-disclosures and produces a transparent **ESG Integrity Score** (0–100) with a claim-by-claim audit trail.
+**Substantia** (formerly "AI Corporate Greenwashing Detector" / "ESG Integrity Intelligence"; the GitHub repository keeps the old
+name) reads one company report, picks out its sustainability claims, and shows each beside the evidence in the same report. It
+gives an **ESG Integrity Score** (0–100). Markets: Ghana Stock Exchange and US SEC filings.
 
-- **Markets:** United States (SEC EDGAR 10-K filings) and Ghana (Ghana Stock Exchange annual and sustainability reports).
-- **The score measures** the credibility and evidence substantiation of disclosed claims.
-- **It does not measure** total ESG performance or impact. It is not proof of greenwashing, not an audit, and not
-  investment advice. Keep this disclaimer visible wherever scores appear.
-- **User workflow:** select a market → find a company → run an assessment → view the score → investigate claims →
-  inspect evidence → read the methodology.
+The score measures how well claims are backed by the document. It is not an ESG rating, proof of greenwashing, an audit, or
+investment advice; keep that visible wherever scores appear. See `README.md`, `SECURITY.md` and `docs/`.
 
 ## Hard constraints
 
@@ -24,10 +21,9 @@ disclosures and produces a transparent **ESG Integrity Score** (0–100) with a 
 3. **Null is not zero.** Null overall or pillar scores display as "Insufficient Data". Insufficient-evidence claims
    are excluded from scoring and never shown as low scores.
 4. **Out of scope unless explicitly requested:** authentication, billing, news monitoring, a second frontend app.
-5. **Security:** keep the backend's SSRF protection. Render external text and quotes as plain text, never as HTML.
+5. **Security:** keep every protection listed in `SECURITY.md`. Reports are downloaded only through `safe_download_document`. Render external text and quotes as plain text, never as HTML.
    Allow only http(s) links. Never commit `.env` files or secrets.
-6. **Privacy:** `app/utils/config.py` and `.env.example` contain the owner's contact email in the SEC User-Agent
-   (the SEC requires contact details). Do not copy that email into other files, logs or external requests.
+6. **Privacy:** personal contact details never go in the repository. `SEC_USER_AGENT` is set in `.env` and sent only to the SEC.
 
 ## Repository and environment
 
@@ -50,73 +46,32 @@ Run locally, each in its own terminal from the repository root:
 
 ## Backend (FastAPI, `app/`)
 
-- **Pipeline:**
-  1. Identify the company: SEC EDGAR, or the GSE listings API at `dev.kwayisi.org/apis/gse` (free, community-run, no SLA).
-  2. Retrieve the document: the latest 10-K, or a GSE report from the curated `KNOWN_PUBLIC_REPORTS` (currently MTNGH)
-     or a URL the user submits. PDF and HTML are supported.
-  3. Extract sustainability claims.
-  4. Retrieve evidence passages for each claim.
-  5. Evaluate each claim with the rule-based engine (`app/services/llm_service.py`; the name is historical).
-  6. Score claims, pillars and the overall result (`app/services/scoring_service.py`).
-- **Routes** (all under `/api/v1`, except `/health`):
-  - US SEC: `companies/{t}`, `/filings`, `/filings/latest`, `/filings/latest/document`, `/claims`, `/evidence`,
-    `/evaluations`, `/claims/{id}/evaluation`, `/score`, `/score/breakdown`, `/score/history`.
-  - Ghana GSE: `gse/companies`, `gse/companies/{t}`, `/documents`, `/analyze`, `/score`, `/score/breakdown`,
-    `/score/history`. The GSE score routes accept `source_url` and `reporting_period`.
-  - `gse/esg-keywords`.
-- **Errors** are returned as `{detail, error}`: 400 invalid ticker; 404 not found; 422 `gse_document_source_required`
-  or validation errors; 502 upstream retrieval or parsing failure; 503 SEC rate limit or connection failure;
-  403 SSRF violation.
-- **Scoring methodology v1.0.0** (`docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md`):
-  - Bands: supported 80–100, partially supported 50–70, unsubstantiated 15–35, inconsistent fixed at 0;
-    insufficient-evidence claims are excluded.
-  - Evidence-quality adjustment of ±10 points, applied within the band.
-  - Materiality weight = claim-type weight × 1.2 if quantified × 1.3 if a sector-priority theme; low-materiality
-    claims are damped to at most 25% of a pillar's weight.
-  - Pillar weights: E 40%, S 35%, G 25%, with thin-pillar sufficiency scaling. At least 3 assessable claims are
-    needed for an overall score.
-  - Because every evaluation is rule-based, confidence is capped at **medium**; "high" is unreachable by design.
-- **State:** evaluation caches and score history are in memory only and are cleared when the server restarts.
-  There is no database.
-- **CORS:** `CORS_ALLOW_ORIGINS` in settings; the default allows localhost:3000 and :5173.
+- **Pipeline:** company (`sec_service`, `gse_service`) → document → claims (`claims_service`) → evidence (`evidence_service`) →
+  verdict (`llm_service`; the name is historical, it is rule-based) → score (`scoring_service`).
+- **Rules that must not regress** (`tests/test_engine_quality.py`, `tests/test_hardening.py`):
+  - A claim is never evidence for itself or a near-copy of itself.
+  - A claim with a figure needs a matching figure; percentages must be comparable before they conflict.
+  - Document identity includes the source URL. Results from user-submitted links are never shared through the cache or history.
+  - Split text with `app/utils/text.py`. GSE PDFs become one section per page (`page_12`), so evidence cites pages.
+- **Method 1.1.0:** `docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md`. Any rule change needs a version bump, a "Changes in" entry there, and
+  matching text in `frontend/src/app/methodology/page.tsx`. No overall score below 3 checkable claims or 50% evidence coverage.
+  Confidence never exceeds medium.
+- **State** is in memory in one process: run one worker.
+- **Errors** are `{detail, error}` with generic text.
 
 ## Frontend (`frontend/`)
 
-- **Stack:** Next.js 16.4.5 (App Router, `cacheComponents` and `partialPrefetching` enabled), React 19, strict
-  TypeScript, Tailwind CSS v4 through `@tailwindcss/turbopack` (no PostCSS config), Lucide icons, Radix Dialog, Vitest.
-  **Before using any Next.js API, read `frontend/node_modules/next/dist/docs/`**: this version differs from older
-  training data.
-- **Next 16 behaviours that matter here:**
-  - Pages that read `useSearchParams` must sit inside `<Suspense>`.
-  - Up to 3 visited routes stay mounted but hidden (React `<Activity>`), and hidden pages run their effect cleanups.
-    That is why long-running assessments live in the root `WorkspaceProvider`, not in a page. Browser tests must use
-    `:visible` selectors.
-- **Structure:**
-  - `src/lib/api/`: typed client, endpoints and types that mirror the Pydantic models. Requests have timeouts
-    (60 s standard, 300 s for assessments), cancellation and structured `ApiError`s.
-  - `src/lib/`: validation, formatting and route helpers.
-  - `src/components/`: `ui`, `charts`, `shell`, `company`, `assessment`, `claims`, `providers`.
-  - `src/app/`: one folder per screen — Overview, Company Explorer, Company Profile, ESG Assessment dashboard,
-    Claims & Evidence, Assessment History, Methodology.
-- **Conventions:**
-  - Company context lives in the URL (`?market=us_sec|gh_gse&ticker=…`).
-  - Assessment results are stored in `sessionStorage` for the current tab only.
-  - The claims page reuses the stored breakdown and never re-runs the analysis.
-  - Design: deep ink navigation, soft neutral canvas, forest-green accent; IBM Plex Sans/Mono and Source Serif 4.
-    Assessment colours always appear with a label and an icon.
-- **Config:** `NEXT_PUBLIC_API_BASE_URL` (default `http://127.0.0.1:8000`) and `NEXT_PUBLIC_ANALYSIS_TIMEOUT_MS`.
-  Both are compiled into the browser bundle, so never put secrets in them.
+See `frontend/README.md` for pages and design rules, and `frontend/AGENTS.md` before using a Next.js API.
 
-## Known limitations and open items
+- Pages that read `useSearchParams` sit inside `<Suspense>`. Next.js keeps left pages mounted but hidden and runs their effect
+  clean-ups, so assessments run in `src/components/workspace.tsx`, not in a page.
+- `src/lib/api/types.ts` mirrors the Pydantic models. Change both together.
 
-- **Live data is unverified.** End-to-end checks so far used real backend code with fixture data in place of SEC
-  and GSE; live workflows have not yet been confirmed.
-- **Per-claim confidence** is not in the score breakdown. The UI derives it from quality-adjustment reasons; for SEC
-  claims the full evaluation can be loaded on demand.
-- **History** is lost when the backend restarts.
-- **Methodology page** copies the methodology document; keep the two in sync.
-- **Tests:** 8 GSE tests need real DNS lookups and 3 live SEC integration tests need internet access. They fail in
-  sandboxed environments but should pass on a normal network.
+## Open items
+
+- **Live SEC and GSE sources have not been verified** since method 1.1.0. Scores from earlier versions are not comparable.
+- Accuracy has not been measured against human reviewers.
+- The verified Ghana catalogue covers MTNGH only.
 
 ## How to work
 
@@ -124,7 +79,7 @@ Run locally, each in its own terminal from the repository root:
    duplicate them.
 2. **Keep changes minimal and focused** on the task. Raise any decision the owner needs to make before making it.
 3. **Verify before claiming done:**
-   - Backend: `.\.venv\Scripts\python.exe -m pytest -q`
+   - Backend: `.\.venv\Scripts\python.exe -m pytest -q -m "not integration"` (offline; without `-m` it also calls the live SEC)
    - Frontend, inside `frontend/`: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`
    - Check affected screens in a browser at desktop and phone widths.
 4. **Report honestly:** what changed, files touched, test results with real numbers, what was mocked versus tested

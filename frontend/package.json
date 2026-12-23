@@ -1,6 +1,6 @@
 {
-  "name": "esg-integrity-frontend",
-  "version": "0.1.0",
+  "name": "substantia-web",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -27,5 +27,8 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^5.1.1"
+  },
+  "engines": {
+    "node": ">=20.9"
   }
 }

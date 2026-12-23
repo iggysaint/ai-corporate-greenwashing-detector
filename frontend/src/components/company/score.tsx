@@ -1,25 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import type { EsgScoreBreakdown } from "@/lib/api/types";
+import type { ClaimScoreDetail, EsgScoreBreakdown } from "@/lib/api/types";
 import { CONFIDENCE, formatPercent, formatScore, humanize, pillarLabel, PILLARS, plural, VERDICT, VERDICTS } from "@/lib/format";
 import { companyHref } from "@/lib/links";
 import { Ruler } from "../ruler";
 import { textLink, VerdictMark } from "../ui";
 
-/** Backend factors end with the claim's ID in brackets; turn that into a link to the claim. */
-function Factor({ text, claimHref }: { text: string; claimHref: (id: string) => string }) {
-  const m = /^([\s\S]*?)\s*\[(claim_[\w.:-]+)\]([\s\S]*)$/.exec(text);
-  if (!m) return text;
-  return (
-    <>
-      {m[1]}
-      {m[3]}{" "}
-      <Link href={claimHref(m[2])} className={textLink}>
-        See the claim
-      </Link>
-    </>
-  );
+type Factor = { claim?: ClaimScoreDetail; text?: string };
+
+/**
+ * The backend's factor list, shown in the words used elsewhere on the page. Entries about a claim end with its
+ * ID; entries that repeat a figure already on this page are skipped.
+ */
+function factors(items: string[], claims: ClaimScoreDetail[]): Factor[] {
+  return items.flatMap((text): Factor[] => {
+    const id = /\[(claim_[\w.:-]+)\]/.exec(text)?.[1];
+    const claim = id ? claims.find((c) => c.claim_id === id) : undefined;
+    if (claim) return [{ claim }];
+    return /^(All evaluations were|\d+ claim\(s\) could|No assessable claims for)/.test(text) ? [] : [{ text }];
+  });
 }
 
 function headline(d: EsgScoreBreakdown): string {
@@ -126,19 +126,34 @@ export function Score({ data, onSelectClaim }: { data: EsgScoreBreakdown; onSele
         {[
           { title: "What strengthens the score", items: data.main_positive_factors, none: "Nothing stood out." },
           { title: "What to ask about", items: data.main_concerns, none: "No concerns were raised." },
-        ].map((g) => (
-          <section key={g.title}>
-            <h2 className="text-xl font-bold">{g.title}</h2>
-            {g.items.length === 0 ? <p className="mt-3 text-ink-soft">{g.none}</p> : null}
-            <ul className="mt-3 space-y-3">
-              {g.items.map((f) => (
-                <li key={f} className="border-t border-desk-deep pt-3 break-words">
-                  <Factor text={humanizeCodes(f)} claimHref={claimHref} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        ].map((g) => {
+          const list = factors(g.items, data.claim_scores);
+          return (
+            <section key={g.title}>
+              <h2 className="text-xl font-bold">{g.title}</h2>
+              {list.length === 0 ? <p className="mt-3 text-ink-soft">{g.none}</p> : null}
+              <ul className="mt-3">
+                {list.map((f, i) => (
+                  <li key={i} className="border-t border-desk-deep py-3">
+                    {f.claim ? (
+                      <Link href={claimHref(f.claim.claim_id)} className="group flex gap-3">
+                        <VerdictMark value={f.claim.assessment} className="mt-1.5" />
+                        <span>
+                          <span className="doc line-clamp-3 text-lg leading-snug group-hover:underline">{f.claim.claim_text}</span>
+                          <span className="text-sm text-ink-soft">
+                            {VERDICT[f.claim.assessment].label}, {pillarLabel(f.claim.category_group).toLowerCase()}
+                          </span>
+                        </span>
+                      </Link>
+                    ) : (
+                      f.text
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
       </div>
 
       <p className="text-sm text-ink-soft">
@@ -150,11 +165,4 @@ export function Score({ data, onSelectClaim }: { data: EsgScoreBreakdown; onSele
       </p>
     </div>
   );
-}
-
-/** The backend writes category codes such as current_state into its sentences; show them as words. */
-function humanizeCodes(text: string): string {
-  const cut = text.lastIndexOf("[claim_");
-  const head = cut === -1 ? text : text.slice(0, cut);
-  return head.replace(/\b([a-z]+)_([a-z]+)(?:_([a-z]+))?\b/g, (m) => m.replaceAll("_", " ")) + (cut === -1 ? "" : text.slice(cut));
 }

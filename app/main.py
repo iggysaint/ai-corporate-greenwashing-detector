@@ -1,4 +1,4 @@
-"""Main entry point for AI Corporate Greenwashing Detector FastAPI application."""
+"""Main entry point for Substantia FastAPI application."""
 
 from typing import Dict
 from fastapi import FastAPI, Request, status

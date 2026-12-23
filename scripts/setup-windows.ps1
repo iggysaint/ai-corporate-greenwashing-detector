@@ -1,6 +1,6 @@
-# ESG Integrity Intelligence - one-time Windows setup and launcher
+# Substantia - one-time Windows setup and launcher
 # Usage (PowerShell): paste this one line into PowerShell, inside your project folder:
-#   irm https://raw.githubusercontent.com/iggysaint/ai-corporate-greenwashing-detector/claude/cool-babbage-cf6d8z/scripts/setup-windows.ps1 | iex
+#   irm https://raw.githubusercontent.com/iggysaint/ai-corporate-greenwashing-detector/master/scripts/setup-windows.ps1 | iex
 # or, from a local copy:
 #   powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1
 # Installs Git / Python / Node.js with winget if missing, gets the latest code,
@@ -64,7 +64,15 @@ if (-not (Test-Path ".\frontend\package.json")) { throw "frontend/ not found - m
 Step "Setting up the backend (Python virtual environment)"
 if (-not (Test-Path ".\.venv")) { python -m venv .venv }
 Invoke-Checked "pip install" { & .\.venv\Scripts\python.exe -m pip install --retries 10 --timeout 60 -r requirements.txt }
-if (-not (Test-Path ".\.env")) { Copy-Item .env.example .env; Write-Host "Created .env from .env.example" }
+if (-not (Test-Path ".\.env")) {
+    Copy-Item .env.example .env
+    Write-Host "The SEC requires automated tools to give a contact. This is stored only in your .env file and sent only to the SEC."
+    $contact = (Read-Host "Your name and email (for example: Ama Mensah ama@example.com)") -replace '["\r\n]', ''
+    if ($contact) {
+        $lines = Get-Content .env | ForEach-Object { if ($_ -like "SEC_USER_AGENT=*") { "SEC_USER_AGENT=`"$contact`"" } else { $_ } }
+        [IO.File]::WriteAllLines((Join-Path $root ".env"), $lines)
+    }
+}
 
 # 4. Frontend
 Step "Setting up the frontend (npm install)"

@@ -1,4 +1,4 @@
-"""Domain models for AI Corporate Greenwashing Detector."""
+"""Domain models for Substantia."""
 
 from app.models.claim import (
     CATEGORY_TO_GROUP,

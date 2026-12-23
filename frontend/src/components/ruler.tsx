@@ -36,7 +36,7 @@ export interface RulerRow {
 }
 
 /** 0–100 ruler with every scored claim drawn as a mark, one row per pillar. */
-export function Ruler({ rows, onSelect }: { rows: RulerRow[]; onSelect?: (claimId: string) => void }) {
+export function Ruler({ rows, onSelect }: { rows: RulerRow[]; onSelect: (claimId: string) => void }) {
   return (
     <div>
       <div className="divide-y divide-page border-y border-ink">
@@ -57,15 +57,11 @@ export function Ruler({ rows, onSelect }: { rows: RulerRow[]; onSelect?: (claimI
                 )}
               </p>
               <div className="relative col-span-2 h-[92px] bg-desk/50 px-2 sm:col-span-1 sm:order-2">
-                <div
-                  className="relative h-full"
-                  role="img"
-                  aria-label={
-                    score !== null
-                      ? `${row.label}: ${score} out of 100 from ${plural(scored.length, "claim")}.`
-                      : `${row.label}: no claims that could be scored.`
-                  }
-                >
+                <p className="sr-only">
+                  {score !== null ? `Based on ${plural(scored.length, "claim")}.` : "No claims could be scored. That is missing data, not a zero."}
+                </p>
+                {/* Marks are a mouse shortcut. The same claims are listed, and reachable by keyboard, in the claims view. */}
+                <div className="relative h-full" aria-hidden data-ruler>
                   {BANDS.map((b) => (
                     <div key={b.label} className="absolute inset-y-0 bg-desk-deep/70" style={{ left: `${b.from}%`, width: `${b.to - b.from}%` }} />
                   ))}
@@ -83,15 +79,12 @@ export function Ruler({ rows, onSelect }: { rows: RulerRow[]; onSelect?: (claimI
                   {stacks(scored).map((s) => (
                     <div key={s.x} className="absolute bottom-0 flex w-3 -translate-x-1/2 flex-col-reverse gap-0.5" style={{ left: `${s.x}%` }}>
                       {s.marks.map(({ claim, h }) => (
-                        <button
+                        <div
                           key={claim.claim_id}
-                          type="button"
-                          tabIndex={-1}
-                          disabled={!onSelect}
                           title={claim.claim_text}
-                          onClick={() => onSelect?.(claim.claim_id)}
+                          onClick={() => onSelect(claim.claim_id)}
                           style={{ height: h }}
-                          className={cn("block w-full ring-ink hover:enabled:ring-2", VERDICT[claim.assessment].fill)}
+                          className={cn("w-full cursor-pointer ring-ink hover:ring-2", VERDICT[claim.assessment].fill)}
                         />
                       ))}
                     </div>
