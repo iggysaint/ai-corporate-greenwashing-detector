@@ -146,3 +146,34 @@ def test_no_overall_score_when_most_claims_have_no_evidence():
     assert result.evidence_coverage < 50
     assert result.esg_integrity_score is None and result.score_status == "insufficient_data"
     assert result.environmental_score is not None  # pillar detail is still shown
+
+
+def test_a_different_figure_is_never_support():
+    high, low = "We achieved 60% renewable electricity at network sites in 2024.", "Renewable electricity supplied 22% of power at network sites in 2024."
+    result = _assess(FILLER, high, low)
+    assert result[high].assessment == AssessmentCategory.INCONSISTENT
+    close = "We achieved 30% renewable electricity at network sites in 2024."
+    assert _assess(FILLER, close, low)[close].assessment != AssessmentCategory.SUPPORTED
+
+
+def test_a_percentage_can_be_confirmed_from_two_amounts():
+    claim = "We reduced our carbon emissions by 15.8% in 2024."
+    result = _assess(FILLER, claim, "Carbon emissions were 8,420 tonnes in 2024 against 10,000 tonnes in 2021.")
+    assert result[claim].assessment == AssessmentCategory.SUPPORTED
+    wrong = _assess(FILLER, claim, "Carbon emissions were 9,700 tonnes in 2024 against 10,000 tonnes in 2021.")
+    assert wrong[claim].assessment != AssessmentCategory.SUPPORTED
+
+
+def test_a_named_policy_is_backed_by_that_policy_in_use():
+    claim = "We maintain a whistleblowing policy for all staff."
+    result = _assess(FILLER, claim, "The whistleblowing policy led to 12 investigations in 2024.")
+    assert result[claim].assessment == AssessmentCategory.SUPPORTED
+    other = _assess(FILLER, claim, "The travel policy was updated in 2024 for all staff.")
+    assert other[claim].assessment != AssessmentCategory.SUPPORTED
+
+
+def test_an_unrelated_caveat_does_not_weaken_a_claim():
+    claim = "We invested GHS 25 million in community health programmes."
+    result = _assess(FILLER, claim, "Community health spending came to GHS 25 million.", FILLER,
+                     "Branch opening hours are subject to community events.")
+    assert result[claim].assessment == AssessmentCategory.SUPPORTED

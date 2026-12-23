@@ -291,8 +291,8 @@ class ClaimsService:
             metric = "greenhouse gas emissions"
         elif re.search(r"\b(?:carbon\s+emissions)\b", sentence, re.I):
             metric = "carbon emissions"
-        elif re.search(r"\b(?:renewable\s+energy)\b", sentence, re.I):
-            metric = "renewable energy"
+        elif renewable := re.search(r"\brenewable\s+(?:energy|electricity|power)\b", sentence, re.I):
+            metric = re.sub(r"\s+", " ", renewable.group(0).lower())
         elif re.search(r"\b(?:water\s+consumption|water\s+usage)\b", sentence, re.I):
             metric = "water consumption"
         elif re.search(r"\b(?:waste\s+diversion|waste)\b", sentence, re.I):
