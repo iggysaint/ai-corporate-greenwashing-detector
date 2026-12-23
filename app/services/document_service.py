@@ -9,6 +9,7 @@ import httpx
 
 from app.models.document import Document, DocumentSection, RelevantPassage
 from app.models.filing import SECFiling
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 from app.utils.exceptions import (
     DocumentParsingError,
@@ -75,7 +76,7 @@ class DocumentService:
             },
         )
         # In-memory document cache keyed by accession_number
-        self._document_cache: Dict[str, Document] = {}
+        self._document_cache: Dict[str, Document] = BoundedCache(32)
 
     def close(self) -> None:
         """Close HTTP client if owned by this instance."""

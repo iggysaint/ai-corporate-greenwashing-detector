@@ -1,21 +1,33 @@
 """Application configuration using Pydantic Settings."""
 
 from functools import lru_cache
-from typing import Optional
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import json
+from typing import Annotated, Any, Optional
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Application configuration settings for AI Corporate Greenwashing Detector."""
+    """Application configuration settings for Substantia."""
 
     # Application settings
-    APP_NAME: str = "AI Corporate Greenwashing Detector"
-    APP_ENV: str = "development"
+    APP_NAME: str = "Substantia"
+    APP_ENV: str = "development"  # set to "production" on a public host
     DEBUG: bool = False
     API_PREFIX: str = "/api"
 
-    # SEC EDGAR Integration
-    SEC_USER_AGENT: str = "AI Corporate Greenwashing Detector (mr.ignatiusarthur@gmail.com)"
+    # Public API protection (see app/utils/http_security.py)
+    ALLOWED_HOSTS: Annotated[list[str], NoDecode] = ["*"]
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_PER_MINUTE: int = 120
+    ANALYSIS_RATE_LIMIT_PER_MINUTE: int = 20
+    MAX_CONCURRENT_ANALYSES: int = 2
+    # Number of trusted reverse proxies in front of the API. 0 ignores X-Forwarded-For, which callers can forge.
+    TRUSTED_PROXY_HOPS: int = 0
+
+    # SEC EDGAR Integration. The SEC asks automated clients to identify themselves with contact details:
+    # set SEC_USER_AGENT="Your Name your.email@example.com" in .env. Never commit personal details here.
+    SEC_USER_AGENT: str = "Substantia (contact not configured)"
     SEC_REQUEST_TIMEOUT: float = 30.0
     SEC_BASE_URL: str = "https://data.sec.gov"
     SEC_FILES_BASE_URL: str = "https://www.sec.gov/files"
@@ -53,7 +65,8 @@ class Settings(BaseSettings):
     SCORE_CAP_CONFIDENCE_FOR_RULE_BASED: bool = True
 
     # CORS Configuration (for local and deployed frontend clients)
-    CORS_ALLOW_ORIGINS: list[str] = [
+    # Accepts a JSON list or a comma-separated string.
+    CORS_ALLOW_ORIGINS: Annotated[list[str], NoDecode] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://localhost:5173",
@@ -68,6 +81,20 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @field_validator("CORS_ALLOW_ORIGINS", "ALLOWED_HOSTS", mode="before")
+    @classmethod
+    def _parse_list(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        text = value.strip()
+        if text.startswith("["):
+            return json.loads(text)
+        return [item.strip().rstrip("/") for item in text.split(",") if item.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() == "production"
 
 
 @lru_cache

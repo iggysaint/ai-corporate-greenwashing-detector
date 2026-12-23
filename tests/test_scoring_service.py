@@ -518,6 +518,7 @@ def gse_analysis_response(evals, period="2024", doc_id="doc_gse_mtngh_2024"):
             market=MarketIdentifier.GH_GSE, source_type=DocumentSourceType.ANNUAL_REPORT,
             title=f"Scancom PLC (MTN Ghana) {period} Annual Report", reporting_period=period,
             source_url="https://mtn.com.gh/report.pdf", retrieval_status="retrieved", format="pdf",
+            source_origin="verified_catalog",
         ),
         total_claims_extracted=len(evals) + 2,
         evaluations=evals,

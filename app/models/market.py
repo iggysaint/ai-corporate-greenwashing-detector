@@ -44,6 +44,19 @@ class DocumentSourceType(str, Enum):
     """Unclassified document type."""
 
 
+class SourceOrigin(str, Enum):
+    """Who vouches that a document really is the issuer's report."""
+
+    SEC_EDGAR = "sec_edgar"
+    """Official filing retrieved from SEC EDGAR."""
+
+    VERIFIED_CATALOG = "verified_catalog"
+    """Report listed in this project's reviewed catalogue."""
+
+    USER_SUBMITTED = "user_submitted"
+    """Link supplied by a user. Its issuer, period and authenticity have not been checked."""
+
+
 class GSECompany(BaseModel):
     """Company listed on the Ghana Stock Exchange.
 
@@ -95,6 +108,7 @@ class MarketDocument(BaseModel):
     reporting_period: Optional[str] = Field(None, description="Reporting period (e.g., '2024', 'FY2024')")
     publication_date: Optional[str] = Field(None, description="Publication or filing date (YYYY-MM-DD)")
     source_url: Optional[str] = Field(None, description="Original document URL")
+    source_origin: Optional[SourceOrigin] = Field(None, description="Who vouches for the document's identity")
     retrieval_status: str = Field(default="pending", description="Retrieval status: pending, retrieved, failed, unavailable")
     text_content: Optional[str] = Field(None, description="Extracted plain text content")
     text_length: Optional[int] = Field(None, description="Character length of extracted text")

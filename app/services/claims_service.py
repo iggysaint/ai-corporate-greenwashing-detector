@@ -19,6 +19,7 @@ from app.models.document import Document, DocumentSection
 from app.models.filing import SECFiling
 from app.services.document_service import DocumentService, get_document_service
 from app.services.sec_service import SECService, get_sec_service
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 from app.utils.exceptions import ClaimNotFoundError
 
@@ -135,7 +136,7 @@ class ClaimsService:
         self.sec_service = sec_service or get_sec_service()
         self.doc_service = doc_service or get_document_service()
         # In-memory claim store keyed by filing accession number
-        self._claims_cache: Dict[str, List[Claim]] = {}
+        self._claims_cache: Dict[str, List[Claim]] = BoundedCache(32)
 
     def clear_cache(self) -> None:
         """Clear the in-memory claims cache."""

@@ -197,7 +197,7 @@ User-Agent: Sample Company Name AdminContact@<sample company domain>.com
 
 Configured in `app/utils/config.py` and `.env`:
 ```env
-SEC_USER_AGENT=AI Corporate Greenwashing Detector (mr.ignatiusarthur@gmail.com)
+SEC_USER_AGENT="Your Name your.email@example.com"
 SEC_REQUEST_TIMEOUT=30.0
 ```
 

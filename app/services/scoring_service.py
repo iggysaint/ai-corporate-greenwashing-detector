@@ -37,8 +37,10 @@ from app.models.market import (
     GSEAnalysisResponse,
     GSECompany,
     MarketIdentifier,
+    SourceOrigin,
 )
 from app.models.scoring import (
+    AssessedSource,
     ClaimScoreDetail,
     ConfidenceLevel,
     DimensionalScore,
@@ -49,7 +51,8 @@ from app.models.scoring import (
 )
 from app.services.gse_service import GHANA_ESG_SECTORS, GSEService, get_gse_service, normalize_gse_ticker
 from app.services.llm_service import LLMService, get_llm_service
-from app.services.sec_service import normalize_and_validate_ticker
+from app.services.sec_service import SECService, normalize_and_validate_ticker
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
@@ -189,8 +192,8 @@ class ScoringService:
         self._gse_service = gse_service
         # In-memory only (no database in this phase). Keys are market-qualified to keep
         # US SEC and GSE tickers separate.
-        self._score_cache: Dict[str, ESGScoreBreakdownResponse] = {}
-        self._score_history: Dict[str, Dict[str, ESGIntegrityScoreResponse]] = {}
+        self._score_cache: Dict[str, ESGScoreBreakdownResponse] = BoundedCache(64)
+        self._score_history: Dict[str, Dict[str, ESGIntegrityScoreResponse]] = BoundedCache(256)
 
     @property
     def llm_service(self) -> LLMService:
@@ -414,6 +417,8 @@ class ScoringService:
             sector_priority_match=sector_match,
             referenced_evidence_ids=[r.evidence_id for r in ev.referenced_evidence],
             referenced_evidence=list(ev.referenced_evidence),
+            confidence=ev.confidence,
+            caveats=list(ev.caveats),
             caveats_count=len(ev.caveats),
             reasoning=ev.reasoning,
         )
@@ -699,6 +704,16 @@ class ScoringService:
             industry=None,
             source_document_references=refs,
         )
+        breakdown.source = AssessedSource(
+            document_id=resp.filing_accession_number,
+            title=f"{company.company_name} Form {resp.form_type}",
+            source_type=DocumentSourceType.SEC_10K,
+            origin=SourceOrigin.SEC_EDGAR,
+            url=SECService.build_filing_index_url(company.cik, resp.filing_accession_number)
+            if company.cik.isdigit() else None,
+            reporting_period=period,
+            published=resp.filing_date,
+        )
         self._store(MarketIdentifier.US_SEC, clean, resp.filing_accession_number, breakdown)
         return breakdown
 
@@ -737,14 +752,35 @@ class ScoringService:
             industry=company.industry,
             source_document_references=refs,
         )
-        self._store(MarketIdentifier.GH_GSE, clean, doc.document_id, breakdown)
+        breakdown.source = AssessedSource(
+            document_id=doc.document_id,
+            title=doc.title,
+            source_type=doc.source_type,
+            origin=doc.source_origin or SourceOrigin.USER_SUBMITTED,
+            url=doc.source_url,
+            reporting_period=doc.reporting_period,
+            published=doc.publication_date,
+        )
+        # A link supplied by one user must never become "the" result other users see for that company:
+        # it is returned to the requester only.
+        if breakdown.source.origin != SourceOrigin.USER_SUBMITTED:
+            is_default = source_url is None and reporting_period is None
+            self._store(MarketIdentifier.GH_GSE, clean, doc.document_id, breakdown, latest=is_default)
         return breakdown
 
-    def _store(self, market: MarketIdentifier, ticker: str, document_key: str, breakdown: ESGScoreBreakdownResponse) -> None:
-        """Cache the latest score and record one history entry per distinct document and
+    def _store(
+        self,
+        market: MarketIdentifier,
+        ticker: str,
+        document_key: str,
+        breakdown: ESGScoreBreakdownResponse,
+        latest: bool = True,
+    ) -> None:
+        """Cache the latest score (default document only) and record one history entry per distinct document and
         methodology version (re-scoring the same document replaces its entry)."""
         key = self._key(market, ticker)
-        self._score_cache[key] = breakdown
+        if latest:
+            self._score_cache[key] = breakdown
         entry_key = f"{document_key}|{breakdown.methodology_version}"
         self._score_history.setdefault(key, {})[entry_key] = self._summary(breakdown)
 

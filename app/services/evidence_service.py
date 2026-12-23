@@ -57,6 +57,7 @@ from app.models.filing import SECFiling
 from app.services.claims_service import ClaimsService, get_claims_service
 from app.services.document_service import DocumentService, get_document_service
 from app.services.sec_service import SECService, get_sec_service
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
@@ -264,7 +265,7 @@ class EvidenceService:
         self.claims_service = claims_service or get_claims_service()
 
         # In-memory cache: accession_number -> List[ClaimEvidenceResult]
-        self._evidence_cache: Dict[str, List[ClaimEvidenceResult]] = {}
+        self._evidence_cache: Dict[str, List[ClaimEvidenceResult]] = BoundedCache(32)
 
     def clear_cache(self) -> None:
         """Clear the in-memory evidence cache."""

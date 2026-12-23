@@ -18,9 +18,11 @@ import hashlib
 import io
 import logging
 import re
-from typing import Dict, List, Optional, Tuple
+import time
+from typing import Callable, Dict, List, Optional, Tuple
 
 import httpx
+from pypdf import PdfReader
 
 from app.models.company import Company
 from app.models.document import Document, DocumentSection
@@ -34,13 +36,15 @@ from app.models.market import (
     GSEDocumentResponse,
     MarketDocument,
     MarketIdentifier,
+    SourceOrigin,
 )
 from app.services.claims_service import ClaimsService, get_claims_service
 from app.services.evidence_service import EvidenceService, get_evidence_service
 from app.services.llm_service import LLMService, get_llm_service
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
-from app.utils.exceptions import SecurityValidationError, SSRFSecurityError
-from app.utils.security import safe_download_document, validate_external_url
+from app.utils.exceptions import SecurityValidationError
+from app.utils.security import safe_download_document, validate_url_format
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +55,12 @@ logger = logging.getLogger(__name__)
 GSE_API_BASE_URL = "https://dev.kwayisi.org/apis/gse"
 GSE_API_EQUITIES_URL = f"{GSE_API_BASE_URL}/equities"
 
-# User-Agent for GSE API requests
-GSE_USER_AGENT = "AI Corporate Greenwashing Detector (mr.ignatiusarthur@gmail.com)"
+# User-Agent for GSE API requests (no personal contact details are sent to this third party)
+GSE_USER_AGENT = "Substantia/1.0"
+
+# PDF reading limits
+MAX_PDF_PAGES = 600
+MAX_PDF_PARSE_SECONDS = 150.0
 
 # Maximum companies to return in a listing
 MAX_COMPANIES = 200
@@ -163,20 +171,18 @@ def extract_text_from_pdf(pdf_bytes: bytes) -> Tuple[str, int]:
     Returns:
         Tuple of (extracted_text, page_count).
 
-    Attempts to use PyPDF2 if available, otherwise returns empty text
-    with an appropriate warning.
+    Stops at a page count and a time limit, so a hostile or enormous file cannot hold a worker.
     """
-    try:
-        from PyPDF2 import PdfReader
-    except ImportError:
-        logger.warning("PyPDF2 not installed — PDF text extraction unavailable. Install with: pip install PyPDF2")
-        return "", 0
-
     try:
         reader = PdfReader(io.BytesIO(pdf_bytes))
         page_count = len(reader.pages)
+        if page_count > MAX_PDF_PAGES:
+            raise GSEDocumentParsingError(f"The PDF has {page_count} pages; the limit is {MAX_PDF_PAGES}")
+        deadline = time.monotonic() + MAX_PDF_PARSE_SECONDS
         text_parts = []
         for page in reader.pages:
+            if time.monotonic() > deadline:
+                raise GSEDocumentParsingError("The PDF took too long to read")
             page_text = page.extract_text()
             if page_text:
                 text_parts.append(page_text)
@@ -188,9 +194,11 @@ def extract_text_from_pdf(pdf_bytes: bytes) -> Tuple[str, int]:
         full_text = re.sub(r"\n{3,}", "\n\n", full_text)
 
         return full_text.strip(), page_count
+    except GSEDocumentParsingError:
+        raise
     except Exception as err:
         logger.error("PDF text extraction failed: %s", err)
-        raise GSEDocumentParsingError(f"Failed to extract text from PDF: {err}") from err
+        raise GSEDocumentParsingError("Failed to extract text from PDF: it may be damaged or encrypted") from err
 
 
 def extract_text_from_html(html_content: str) -> str:
@@ -238,6 +246,7 @@ class GSEService:
         self,
         settings: Optional[Settings] = None,
         http_client: Optional[httpx.Client] = None,
+        document_fetcher: Optional[Callable[[str], Tuple[bytes, str]]] = None,
         claims_service: Optional[ClaimsService] = None,
         evidence_service: Optional[EvidenceService] = None,
         llm_service: Optional[LLMService] = None,
@@ -250,16 +259,17 @@ class GSEService:
                 "User-Agent": GSE_USER_AGENT,
                 "Accept": "application/json",
             },
-            follow_redirects=True,
+            follow_redirects=True,  # fixed listings API only; report downloads use safe_download_document
         )
+        self._document_fetcher = document_fetcher
         self.claims_service = claims_service or get_claims_service()
         self.evidence_service = evidence_service or get_evidence_service()
         self.llm_service = llm_service or get_llm_service()
 
         # In-memory caches
-        self._company_cache: Dict[str, GSECompany] = {}
+        self._company_cache: Dict[str, GSECompany] = BoundedCache(512)
         self._listing_cache: Optional[List[GSECompany]] = None
-        self._document_cache: Dict[str, MarketDocument] = {}
+        self._document_cache: Dict[str, MarketDocument] = BoundedCache(24)
 
     def close(self) -> None:
         """Close the HTTP client if owned by this instance."""
@@ -287,11 +297,26 @@ class GSEService:
         ticker: str,
         source_type: str,
         period: str = "",
+        source_url: str = "",
     ) -> str:
-        """Generate a deterministic document identifier."""
+        """Generate a deterministic document identifier.
+
+        The source URL is part of the identity: two reports for the same issuer, type and period are
+        different documents, and one must never be served from the other's cache entry.
+        """
         seed = f"gse_{ticker}_{source_type}_{period}".lower()
+        if source_url:
+            seed = f"{seed}_{source_url.strip()}"  # URL paths are case-sensitive
         digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
         return f"doc_gse_{digest}"
+
+    @staticmethod
+    def find_curated_report(ticker: str, source_url: str) -> Optional[Dict[str, str]]:
+        """Return the verified catalogue entry for this exact report, if there is one."""
+        for entry in KNOWN_PUBLIC_REPORTS.get(ticker, []):
+            if entry.get("source_url") == source_url.strip():
+                return entry
+        return None
 
     # ──────────────────────────────────────────────────────
     # Company Discovery
@@ -426,6 +451,7 @@ class GSEService:
                 company.ticker,
                 entry["source_type"],
                 entry.get("reporting_period", ""),
+                entry.get("source_url", ""),
             )
             if doc_id in self._document_cache:
                 documents.append(self._document_cache[doc_id])
@@ -441,6 +467,7 @@ class GSEService:
                         reporting_period=entry.get("reporting_period"),
                         publication_date=entry.get("publication_date"),
                         source_url=entry.get("source_url"),
+                        source_origin=SourceOrigin.VERIFIED_CATALOG,
                         retrieval_status="pending",
                         format=entry.get("format", "unknown"),
                     )
@@ -502,70 +529,63 @@ class GSEService:
             GSEDocumentRetrievalError: If the document cannot be downloaded.
             GSEDocumentParsingError: If the document cannot be parsed.
         """
+        # Cheap checks first, so an unsafe link is refused before any network request is made
+        source_url = validate_url_format(source_url)
         company = self.get_company_by_ticker(ticker)
+
+        # For a report in the verified catalogue, the catalogue decides what the document is
+        title = f"{company.company_name} {source_type.value.replace('_', ' ').title()}"
+        publication_date = None
+        origin = SourceOrigin.USER_SUBMITTED
+        curated = self.find_curated_report(company.ticker, source_url)
+        if curated:
+            title = curated["title"]
+            source_type = DocumentSourceType(curated["source_type"])
+            reporting_period = curated.get("reporting_period")
+            publication_date = curated.get("publication_date")
+            origin = SourceOrigin.VERIFIED_CATALOG
 
         doc_id = self.generate_document_id(
             company.ticker,
             source_type.value,
             reporting_period or "",
+            source_url,
         )
 
         # Check cache
         if doc_id in self._document_cache:
             return self._document_cache[doc_id]
 
-        # Security validation against SSRF, dangerous schemes, and blocked extensions
+        def failed(message: str) -> MarketDocument:
+            return self._build_failed_document(
+                doc_id, company, source_type, source_url, reporting_period, message
+            )
+
+        # Failure text reaches users: keep it generic and leave the detail in the server log
+        fetch = self._document_fetcher or safe_download_document
         try:
-            validate_external_url(source_url)
+            content_bytes, content_type = fetch(source_url)
         except SecurityValidationError as err:
             if "Cannot resolve hostname" in str(err):
-                return self._build_failed_document(
-                    doc_id, company, source_type, source_url, reporting_period,
-                    f"Connection failed: {err}",
-                )
+                return failed(f"Connection failed: {err}")
             raise
-
-        # Download the document securely
-        content_bytes = b""
-        content_type = ""
-        try:
-            # If client is mocked in unit tests (e.g. mock_client.get is MagicMock), use it directly
-            if hasattr(self._client, "get") and hasattr(self._client.get, "return_value"):
-                response = self._client.get(source_url)
-                response.raise_for_status()
-                content_bytes = response.content if hasattr(response, "content") else response.text.encode("utf-8")
-                content_type = response.headers.get("content-type", "").lower()
-            else:
-                content_bytes, content_type = safe_download_document(
-                    source_url,
-                    client=self._client,
-                )
-        except (SecurityValidationError, SSRFSecurityError):
-            raise
-        except (httpx.ConnectError, httpx.ConnectTimeout) as err:
-            return self._build_failed_document(
-                doc_id, company, source_type, source_url, reporting_period,
-                f"Connection failed: {err}",
-            )
         except httpx.TimeoutException as err:
-            return self._build_failed_document(
-                doc_id, company, source_type, source_url, reporting_period,
-                f"Request timed out: {err}",
-            )
+            logger.warning("Report download timed out: %s", err)
+            return failed("The request timed out while downloading the report")
         except httpx.HTTPStatusError as err:
-            return self._build_failed_document(
-                doc_id, company, source_type, source_url, reporting_period,
-                f"HTTP {err.response.status_code}: {err}",
-            )
-        except Exception as err:
-            return self._build_failed_document(
-                doc_id, company, source_type, source_url, reporting_period,
-                f"Download error: {err}",
-            )
+            return failed(f"The report host returned HTTP {err.response.status_code}")
+        except httpx.HTTPError as err:
+            logger.warning("Report download failed: %s", err)
+            return failed("Connection failed: the report host could not be reached")
 
         # Detect document format
         content_type = content_type.lower()
         doc_format = self._detect_format(source_url, content_type)
+        # Trust the file itself over its label: PDFs are often served with a generic content type
+        if content_bytes[:1024].lstrip().startswith(b"%PDF-"):
+            doc_format = "pdf"
+        elif doc_format == "pdf":
+            return failed("The link is labelled as a PDF, but the file is not one")
 
         # Extract text based on format
         text_content = ""
@@ -601,10 +621,11 @@ class GSEService:
             company_name=company.company_name,
             market=MarketIdentifier.GH_GSE,
             source_type=source_type,
-            title=f"{company.company_name} {source_type.value.replace('_', ' ').title()}",
+            title=title,
             reporting_period=reporting_period,
-            publication_date=None,
+            publication_date=publication_date,
             source_url=source_url,
+            source_origin=origin,
             retrieval_status="retrieved",
             text_content=text_content,
             text_length=len(text_content),
@@ -646,12 +667,17 @@ class GSEService:
             GSECompanyNotFoundError: If ticker not found on GSE.
             GSEDocumentRetrievalError: If document cannot be retrieved or has no extractable text.
         """
+        if source_url:
+            source_url = validate_url_format(source_url)
         company = self.get_company_by_ticker(ticker)
 
         # If source_url not provided, look up verified public reports
         if not source_url:
             detail = self.discover_company_documents(ticker)
             available_with_url = [d for d in detail.documents if d.source_url]
+            if reporting_period:
+                # A period on its own selects that year's report; it never silently falls back to another
+                available_with_url = [d for d in available_with_url if d.reporting_period == reporting_period]
             if available_with_url:
                 source_url = available_with_url[0].source_url
                 source_type = available_with_url[0].source_type
@@ -689,7 +715,7 @@ class GSEService:
         standard_doc = Document(
             accession_number=market_doc.document_id,
             form_type=market_doc.source_type.value,
-            filing_date=market_doc.publication_date or "2025-01-01",
+            filing_date=market_doc.publication_date or "unknown",
             report_date=market_doc.reporting_period,
             source_url=market_doc.source_url or "",
             title=market_doc.title,
@@ -708,7 +734,7 @@ class GSEService:
 
         filing = SECFiling(
             form_type=market_doc.source_type.value,
-            filing_date=market_doc.publication_date or "2025-01-01",
+            filing_date=market_doc.publication_date or "unknown",
             report_date=market_doc.reporting_period,
             accession_number=market_doc.document_id,
             primary_document=f"{market_doc.document_id}.pdf" if market_doc.format == "pdf" else f"{market_doc.document_id}.html",

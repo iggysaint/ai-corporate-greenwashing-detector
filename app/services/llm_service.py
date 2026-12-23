@@ -33,6 +33,7 @@ from app.services.claims_service import ClaimsService, get_claims_service
 from app.services.document_service import DocumentService, get_document_service
 from app.services.evidence_service import EvidenceService, get_evidence_service
 from app.services.sec_service import SECService, get_sec_service, normalize_and_validate_ticker
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 from app.utils.exceptions import (
     ClaimNotFoundError,
@@ -90,7 +91,7 @@ class LLMService:
         self.evidence_service = evidence_service or get_evidence_service()
 
         # In-memory evaluation cache keyed by filing accession number: accession -> (summary, evaluations)
-        self._evaluation_cache: Dict[str, Tuple[EvaluationSummary, List[ClaimEvaluation]]] = {}
+        self._evaluation_cache: Dict[str, Tuple[EvaluationSummary, List[ClaimEvaluation]]] = BoundedCache(32)
 
     def close(self) -> None:
         """No-op: kept for context-manager compatibility (this service holds no network client)."""

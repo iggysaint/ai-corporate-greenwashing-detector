@@ -16,8 +16,8 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.evaluation import AssessmentCategory, EvidenceReference
-from app.models.market import MarketIdentifier
+from app.models.evaluation import AssessmentCategory, EvaluationConfidence, EvidenceReference
+from app.models.market import DocumentSourceType, MarketIdentifier, SourceOrigin
 
 
 class ScoreStatus(str, Enum):
@@ -34,6 +34,18 @@ class ConfidenceLevel(str, Enum):
     MEDIUM = "medium"
     LOW = "low"
     INSUFFICIENT = "insufficient"
+
+
+class AssessedSource(BaseModel):
+    """The one document an assessment was computed from, and who vouches for it."""
+
+    document_id: str = Field(..., description="SEC accession number or internal document identifier")
+    title: str = Field(..., description="Document title")
+    source_type: DocumentSourceType = Field(..., description="Kind of document")
+    origin: SourceOrigin = Field(..., description="Who vouches that this is the issuer's document")
+    url: Optional[str] = Field(None, description="Public link to the document")
+    reporting_period: Optional[str] = Field(None, description="Reporting period, when known")
+    published: Optional[str] = Field(None, description="Filing or publication date, when known")
 
 
 class DimensionalScore(BaseModel):
@@ -125,6 +137,8 @@ class ClaimScoreDetail(BaseModel):
         default_factory=list,
         description="Structured evidence citations (ID, section, relevance, relationship, and verbatim quote) supporting this assessment",
     )
+    confidence: Optional[EvaluationConfidence] = Field(None, description="Evaluator confidence in this assessment")
+    caveats: List[str] = Field(default_factory=list, description="Caveats and scope limits noted by the evaluator")
     caveats_count: int = Field(0, description="Number of caveats noted in evaluation")
     reasoning: str = Field(..., description="Analytical evaluation rationale")
 
@@ -205,6 +219,7 @@ class ESGIntegrityScoreResponse(BaseModel):
         default_factory=lambda: datetime.now(timezone.utc).isoformat(),
         description="UTC timestamp of the assessment",
     )
+    source: Optional[AssessedSource] = Field(None, description="The document this assessment was computed from")
     source_document_references: List[str] = Field(
         default_factory=list,
         description="Accession numbers, filing URLs, or document identifiers evaluated",
