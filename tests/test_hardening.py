@@ -299,8 +299,8 @@ def test_vercel_defaults_are_safe():
     import subprocess
     import sys
 
-    code = "from app.utils.config import Settings; s = Settings(_env_file=None); print(s.is_production, s.TRUSTED_PROXY_HOPS)"
-    base = {k: v for k, v in os.environ.items() if k not in ("VERCEL", "APP_ENV", "TRUSTED_PROXY_HOPS")}
+    code = "from app.utils.config import Settings; s = Settings(_env_file=None); print(s.is_production, s.TRUSTED_PROXY_HOPS, *s.CORS_ALLOW_ORIGINS)"
+    base = {k: v for k, v in os.environ.items() if k not in ("VERCEL", "APP_ENV", "TRUSTED_PROXY_HOPS", "CORS_ALLOW_ORIGINS")}
     run = lambda env: subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.split()
-    assert run({**base, "VERCEL": "1"}) == ["True", "1"]
-    assert run(base) == ["False", "0"]
+    assert run({**base, "VERCEL": "1"}) == ["True", "1", "https://substantia-seven.vercel.app"]
+    assert run(base)[:3] == ["False", "0", "http://localhost:3000"]
