@@ -1,43 +1,57 @@
-# Putting Substantia online for free
+# Putting Substantia online for free with Vercel
 
-The API runs on **Render** and the website on **Vercel**. Both have free plans that need no card at the time of writing; check their current terms. Vercel's free plan is for non-commercial use only.
+You'll create two Vercel projects from this one GitHub repository: first the **API**, then the **website**. Vercel's free Hobby plan is for personal, non-commercial use only.
 
-Do this after merging to `master`.
+## 1. The API
 
-## 1. The API on Render
+1. Go to https://vercel.com/new, sign in with GitHub, and import `ai-corporate-greenwashing-detector`.
+2. Name it, for example `substantia-api`. Leave **Root Directory** as it is (the top folder). The framework should show **FastAPI**.
+3. Under **Environment Variables**, add:
 
-1. Sign in at https://render.com with GitHub.
-2. Choose **New > Blueprint** and pick this repository. Render reads `render.yaml`.
-3. Fill in the two values it asks for:
-   - `SEC_USER_AGENT`: your name and email, for example `Your Name your.email@example.com`
-   - `CORS_ALLOW_ORIGINS`: enter `https://example.com` for now. You'll replace it in step 3.
-4. Wait for the deploy, then open `https://YOUR-API.onrender.com/health`. It should say `healthy`.
+   | Name | Value |
+   | --- | --- |
+   | `SEC_USER_AGENT` | Your name and email. The SEC requires it, and it is sent only to them |
 
-## 2. The website on Vercel
+4. Click **Deploy**. Copy the address you get, for example `https://substantia-api.vercel.app`.
+5. Open that address with `/health` at the end. You should see `"status":"healthy"` and `"environment":"production"`.
 
-1. Sign in at https://vercel.com with GitHub and choose **Add New > Project**. Pick this repository.
-2. Set **Root Directory** to `frontend`.
-3. Add the environment variable `NEXT_PUBLIC_API_BASE_URL` with your Render address, for example `https://YOUR-API.onrender.com` (no slash at the end).
-4. Deploy, and note the website's address.
+## 2. The website
 
-The build stops with a clear message if the API address is missing.
+1. Go to https://vercel.com/new again and import the **same** repository.
+2. Name it, for example `substantia`.
+3. Set **Root Directory** to `frontend`. The framework should show **Next.js**.
+4. Under **Environment Variables**, add:
 
-## 3. Connect them
+   | Name | Value |
+   | --- | --- |
+   | `NEXT_PUBLIC_API_BASE_URL` | The API address from step 1, with no slash at the end |
 
-In Render, open the service's **Environment** page, set `CORS_ALLOW_ORIGINS` to the website's address (for example `https://substantia.vercel.app`), and save. Render restarts the API.
+5. Click **Deploy** and copy the website's address.
+
+## 3. Let the website talk to the API
+
+1. In the **API** project, open **Settings > Environment Variables**.
+2. Add `CORS_ALLOW_ORIGINS` with the website's address, for example `https://substantia.vercel.app` (no slash at the end).
+3. Open **Deployments**, choose the latest one, and click **Redeploy**. Settings only apply to new deployments.
 
 ## 4. Check it
 
-- [ ] The website opens and lists Ghanaian companies.
-- [ ] One US company and one Ghanaian report can be assessed.
-- [ ] `https://YOUR-API.onrender.com/docs` says "Not Found".
+- [ ] The website lists Ghanaian companies.
+- [ ] One Ghanaian report and one US company can be assessed.
+- [ ] The API address with `/docs` at the end says "Not Found".
 
-## What to expect on free plans
+## If something is wrong
 
-- **Slow first visit.** Render puts an idle free service to sleep, and waking takes about a minute. The website says so while it waits.
-- **Limited memory.** Very large PDFs can exceed the free plan's 512 MB and restart the service. Only one analysis runs at a time.
-- **Shared limits.** All visitors reach the API through Render's proxy, so they share one allowance. To give each visitor their own, set `TRUSTED_PROXY_HOPS` to the number of proxies that add to `X-Forwarded-For`. Confirm that number with Render first: a wrong value either changes nothing or lets visitors dodge the limits.
+| What you see | What to do |
+| --- | --- |
+| "Can't reach the analysis server" | `CORS_ALLOW_ORIGINS` must match the website's address exactly, and the API must be redeployed after adding it |
+| The website build stops with "Set NEXT_PUBLIC_API_BASE_URL" | Add it to the website project, starting with `https://`, and redeploy |
+| US companies fail but Ghana works | Check `SEC_USER_AGENT`. The SEC can also refuse requests from cloud servers |
+| A report can't be downloaded | Some company sites block cloud servers. Try the same report on your own computer |
+| A very long report stops after 5 minutes | That is the free plan's limit for one request |
 
-## Undo
+After this, every change merged to `master` goes online automatically. To undo a bad release, open **Deployments**, choose the last good one, and select **Instant Rollback**.
 
-In Render or Vercel, open the service's list of deploys and choose the last good one to roll back.
+## Other hosts
+
+The `Dockerfile` runs the API on any container host, and `render.yaml` sets it up on Render. Set `APP_ENV=production`, `SEC_USER_AGENT` and `CORS_ALLOW_ORIGINS`.

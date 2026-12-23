@@ -2,9 +2,14 @@
 
 from functools import lru_cache
 import json
+import os
 from typing import Annotated, Any, Optional
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# Vercel sets this in its builds and functions. It replaces X-Forwarded-For with the real visitor address, so
+# exactly one entry can be trusted there.
+ON_VERCEL = os.environ.get("VERCEL") == "1"
 
 
 class Settings(BaseSettings):
@@ -12,7 +17,7 @@ class Settings(BaseSettings):
 
     # Application settings
     APP_NAME: str = "Substantia"
-    APP_ENV: str = "development"  # set to "production" on a public host
+    APP_ENV: str = "production" if ON_VERCEL else "development"  # set to "production" on a public host
     DEBUG: bool = False
     API_PREFIX: str = "/api"
 
@@ -23,7 +28,7 @@ class Settings(BaseSettings):
     ANALYSIS_RATE_LIMIT_PER_MINUTE: int = 20
     MAX_CONCURRENT_ANALYSES: int = 2
     # Number of trusted reverse proxies in front of the API. 0 ignores X-Forwarded-For, which callers can forge.
-    TRUSTED_PROXY_HOPS: int = 0
+    TRUSTED_PROXY_HOPS: int = 1 if ON_VERCEL else 0
 
     # SEC EDGAR Integration. The SEC asks automated clients to identify themselves with contact details:
     # set SEC_USER_AGENT="Your Name your.email@example.com" in .env. Never commit personal details here.

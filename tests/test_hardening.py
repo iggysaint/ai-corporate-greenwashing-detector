@@ -291,3 +291,16 @@ def test_cache_drops_least_recently_used():
     assert cache["a"] == 1
     cache["c"] = 3
     assert "b" not in cache and set(cache) == {"a", "c"}
+
+
+def test_vercel_defaults_are_safe():
+    """On Vercel the API must start in production mode and limit each visitor separately, without extra settings."""
+    import os
+    import subprocess
+    import sys
+
+    code = "from app.utils.config import Settings; s = Settings(_env_file=None); print(s.is_production, s.TRUSTED_PROXY_HOPS)"
+    base = {k: v for k, v in os.environ.items() if k not in ("VERCEL", "APP_ENV", "TRUSTED_PROXY_HOPS")}
+    run = lambda env: subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.split()
+    assert run({**base, "VERCEL": "1"}) == ["True", "1"]
+    assert run(base) == ["False", "0"]

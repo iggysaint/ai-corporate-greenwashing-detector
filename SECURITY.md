@@ -19,6 +19,6 @@ Use **Security > Report a vulnerability** on the GitHub repository. Please don't
 ## Known gaps
 
 - There are no accounts. Anyone who can reach the API can use it within the limits.
-- Limits and caches live in one process. Run a single worker, or move them to shared storage first.
+- Limits and caches live in one process. On Vercel, busy periods can start several copies, each with its own limits.
 - The site's script policy allows inline scripts, because its pages are prerendered.
 - Reading a malicious PDF is time-limited between pages, not sandboxed.
