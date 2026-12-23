@@ -423,17 +423,11 @@ def _mock_gse_service_with_document(equities_data, doc_content, content_type="te
     mock_listing_response.json.return_value = equities_data
     mock_listing_response.raise_for_status = MagicMock()
 
-    mock_doc_response = MagicMock()
-    mock_doc_response.status_code = 200
-    mock_doc_response.text = doc_content
-    mock_doc_response.content = doc_content.encode("utf-8") if isinstance(doc_content, str) else doc_content
-    mock_doc_response.headers = {"content-type": content_type}
-    mock_doc_response.raise_for_status = MagicMock()
-
     mock_client = MagicMock(spec=httpx.Client)
-    mock_client.get.side_effect = [mock_listing_response, mock_doc_response]
+    mock_client.get.return_value = mock_listing_response
+    content = doc_content.encode("utf-8") if isinstance(doc_content, str) else doc_content
 
-    return GSEService(http_client=mock_client)
+    return GSEService(http_client=mock_client, document_fetcher=MagicMock(return_value=(content, content_type)))
 
 
 def test_retrieve_html_document():
@@ -469,12 +463,12 @@ def test_retrieve_document_connection_failure():
     mock_listing_response.raise_for_status = MagicMock()
 
     mock_client = MagicMock(spec=httpx.Client)
-    mock_client.get.side_effect = [
-        mock_listing_response,
-        httpx.ConnectError("Connection refused"),
-    ]
+    mock_client.get.return_value = mock_listing_response
 
-    service = GSEService(http_client=mock_client)
+    service = GSEService(
+        http_client=mock_client,
+        document_fetcher=MagicMock(side_effect=httpx.ConnectError("Connection refused")),
+    )
     service.get_listed_companies()
 
     doc = service.retrieve_document_from_url(
@@ -522,7 +516,7 @@ def test_retrieve_document_caching():
         reporting_period="2024",
     )
 
-    # Second call should use cache (only 2 mock responses configured)
+    # Second call must use the cache
     doc2 = service.retrieve_document_from_url(
         ticker="MTNGH",
         source_url="https://example.com/report.html",
@@ -532,6 +526,7 @@ def test_retrieve_document_caching():
 
     assert doc1.document_id == doc2.document_id
     assert doc1.retrieval_status == "retrieved"
+    assert service._document_fetcher.call_count == 1
 
 
 def test_retrieve_document_timeout():
@@ -542,12 +537,12 @@ def test_retrieve_document_timeout():
     mock_listing_response.raise_for_status = MagicMock()
 
     mock_client = MagicMock(spec=httpx.Client)
-    mock_client.get.side_effect = [
-        mock_listing_response,
-        httpx.TimeoutException("Read timed out"),
-    ]
+    mock_client.get.return_value = mock_listing_response
 
-    service = GSEService(http_client=mock_client)
+    service = GSEService(
+        http_client=mock_client,
+        document_fetcher=MagicMock(side_effect=httpx.TimeoutException("Read timed out")),
+    )
     service.get_listed_companies()
 
     doc = service.retrieve_document_from_url(
@@ -947,8 +942,9 @@ def test_gse_analyze_endpoint_success():
         "<p>We have achieved 50% female representation on our Board of Directors.</p>"
         "</body></html>"
     )
-    with patch("app.services.gse_service.safe_download_document") as mock_safe_download:
-        mock_safe_download.return_value = (html_content.encode("utf-8"), "text/html")
+    service = _mock_gse_service_with_document(MOCK_GSE_EQUITIES_LIST, html_content)
+    service.get_listed_companies()
+    with patch("app.api.gse_routes.get_gse_service", return_value=service):
         response = client.post(
             "/api/v1/gse/companies/MTNGH/analyze",
             params={

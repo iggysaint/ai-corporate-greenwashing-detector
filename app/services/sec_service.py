@@ -2,11 +2,13 @@
 
 import logging
 import re
+import time
 from typing import Dict, List, Optional, Tuple
 import httpx
 
 from app.models.company import Company
 from app.models.filing import CompanyFilingsResponse, CompanyLatestFilingResponse, SECFiling
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 from app.utils.exceptions import (
     CompanyNotFoundError,
@@ -20,6 +22,7 @@ from app.utils.exceptions import (
 logger = logging.getLogger(__name__)
 
 # Pattern to validate ticker format (1-10 alphanumeric characters with optional '.' or '-')
+TICKER_MAP_REFRESH_SECONDS = 600.0
 TICKER_REGEX = re.compile(r"^[A-Z0-9.\-]{1,10}$")
 
 ANNUAL_FORM_TYPES = ("10-K", "10-K/A")
@@ -67,7 +70,8 @@ class SECService:
         )
         # In-memory caches for polite querying and fast lookup
         self._ticker_map_cache: Optional[Dict[str, Dict[str, str]]] = None
-        self._submissions_cache: Dict[str, dict] = {}
+        self._ticker_map_loaded_at = 0.0
+        self._submissions_cache: Dict[str, dict] = BoundedCache(32)
 
     def close(self) -> None:
         """Close HTTP client if owned by this instance."""
@@ -163,6 +167,7 @@ class SECService:
                 }
 
         self._ticker_map_cache = mapping
+        self._ticker_map_loaded_at = time.monotonic()
         logger.info("Cached %d company tickers from SEC EDGAR", len(mapping))
         return mapping
 
@@ -183,8 +188,10 @@ class SECService:
             entry = mapping[ticker]
             return entry["cik"], entry["company_name"]
 
-        # Attempt one refresh in case ticker was newly listed
-        mapping = self.load_ticker_mapping(force_refresh=True)
+        # Refresh in case the ticker was newly listed, but at most every few minutes: otherwise anyone
+        # requesting unknown tickers could make this server hammer the SEC and get it blocked
+        if time.monotonic() - self._ticker_map_loaded_at > TICKER_MAP_REFRESH_SECONDS:
+            mapping = self.load_ticker_mapping(force_refresh=True)
         if ticker in mapping:
             entry = mapping[ticker]
             return entry["cik"], entry["company_name"]

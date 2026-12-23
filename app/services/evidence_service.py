@@ -57,7 +57,9 @@ from app.models.filing import SECFiling
 from app.services.claims_service import ClaimsService, get_claims_service
 from app.services.document_service import DocumentService, get_document_service
 from app.services.sec_service import SECService, get_sec_service
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
+from app.utils.text import evidence_passages, trim_to_terms
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,8 @@ QUALIFYING_LANGUAGE_PATTERNS = [
     re.compile(r"\b(?:partially|preliminary|unverified|unaudited)\b", re.I),
     re.compile(r"\b(?:depending (?:on|upon)|to the extent (?:feasible|practicable|possible))\b", re.I),
     re.compile(r"\b(?:exceptions?|excluding|excludes?|with the exception of)\b", re.I),
+    re.compile(r"\b(?:may|might|could)\s+(?:not\s+(?:be\s+)?\w+|be\s+delayed|take\s+longer)\b", re.I),
+    re.compile(r"\b(?:not\s+yet|has\s+not|have\s+not|behind\s+(?:schedule|target)|fell\s+short|did\s+not\s+(?:meet|achieve|reach))\b", re.I),
 ]
 
 # Patterns indicating forward-looking target language (not achievement evidence)
@@ -131,8 +135,63 @@ RISK_DISCLOSURE_PATTERNS = [
     re.compile(r"\b(?:if|in\s+the\s+event\s+that)\s+(?:we|the\s+company)\s+(?:fail|are\s+unable)\b", re.I),
 ]
 
-# Sentence-level split for evidence passage segmentation
-SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])(?<!\d\.)\s+(?=[A-Z0-9\"'])")
+# A percentage can describe a change ("cut by 12%") or a level ("22% of electricity"). The two can't conflict.
+CHANGE_LANGUAGE = re.compile(
+    r"\b(?:reduc\w+|decreas\w+|declin\w+|lower\w*|cut|fell|dropp?\w*|sav(?:ed|ing)\w*|increas\w+|grew|rose|higher|improv\w+)\b", re.I
+)
+EMISSION_SCOPE = re.compile(r"\bscope\s+(\d)(?:\s*(?:,|and|&)\s*(?:scope\s+)?(\d))?", re.I)
+
+
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_PERCENTAGE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:%|percent\b|per\s+cent\b)", re.I)
+_NAMED_POLICY = re.compile(
+    r"\b(code\s+of\s+(?:business\s+)?(?:conduct|ethics)|(?:[a-z]+-)?[a-z]+(?:\s+(?:rights|and\s+[a-z]+))?\s+policy)\b", re.I
+)
+_VAGUE_POLICY = re.compile(r"^(?:a|an|the|our|this|its|new|company|group|formal|written|strict|clear)\s+policy$", re.I)
+
+
+def _plain_number(text: str) -> Optional[float]:
+    m = _NUMBER.search(text)
+    return float(m.group(0).replace(",", "")) if m else None
+
+
+def _figure_matches(claim: Claim, passage: str) -> bool:
+    """Whether the passage contains the claim's figure, or two amounts from which its percentage follows."""
+    value = (claim.target_value or "").lower()
+    expected = _plain_number(value)
+    if value in passage.lower():
+        return True
+    if expected is None:
+        return False
+    if "%" not in value:
+        return False
+    if any(abs(float(p) - expected) <= 0.5 for p in _PERCENTAGE.findall(passage)):
+        return True
+    amounts = [
+        n for n in (float(x.replace(",", "")) for x in _NUMBER.findall(passage)) if n >= 10 and not 1990 <= n <= 2060
+    ]
+    if len(amounts) != 2 or not CHANGE_LANGUAGE.search(claim.claim_text):
+        return False  # only an unambiguous before/after pair counts
+    high, low = max(amounts), min(amounts)
+    return any(abs(100 * (high - low) / base - expected) <= 0.6 for base in (high, low))
+
+
+def _same_named_policy(claim_text: str, passage: str) -> bool:
+    """Whether the passage mentions the very policy the claim names, such as "whistleblowing policy"."""
+    names = {re.sub(r"[\s-]+", " ", m.lower()) for m in _NAMED_POLICY.findall(claim_text) if not _VAGUE_POLICY.match(m)}
+    text = re.sub(r"[\s-]+", " ", passage.lower())
+    return any(n in text for n in names)
+
+
+def _comparable_percentages(claim_text: str, passage: str) -> bool:
+    """Whether two percentages measure the same kind of thing, so that a difference could be a conflict."""
+    if bool(CHANGE_LANGUAGE.search(claim_text)) != bool(CHANGE_LANGUAGE.search(passage)):
+        return False
+    claim_years, passage_years = _extract_years(claim_text), _extract_years(passage)
+    if claim_years and passage_years and not claim_years & passage_years:
+        return False
+    scopes = [{d for m in EMISSION_SCOPE.findall(t) for d in m if d} for t in (claim_text, passage)]
+    return not (scopes[0] and scopes[1] and scopes[0] != scopes[1])
 
 
 def _matches_term(term: str, text: str) -> bool:
@@ -211,7 +270,7 @@ def _extract_claim_concepts(claim: Claim) -> Tuple[List[str], List[str]]:
         "while", "time", "date", "period", "years", "ended", "item", "table",
         "materially", "adversely", "affect", "affects", "affected", "price",
         "stock", "occur", "occurs", "occurred", "partner", "partners",
-        "reputation", "relies",
+        "reputation", "relies", "across", "which", "during", "through", "each", "every",
     }
     for token in re.split(r"[\s\-–—,;:()\[\]\"'\.]+", claim.claim_text.lower()):
         token_clean = re.sub(r"[^a-z0-9%]+", "", token)
@@ -264,7 +323,7 @@ class EvidenceService:
         self.claims_service = claims_service or get_claims_service()
 
         # In-memory cache: accession_number -> List[ClaimEvidenceResult]
-        self._evidence_cache: Dict[str, List[ClaimEvidenceResult]] = {}
+        self._evidence_cache: Dict[str, List[ClaimEvidenceResult]] = BoundedCache(32)
 
     def clear_cache(self) -> None:
         """Clear the in-memory evidence cache."""
@@ -498,6 +557,8 @@ class EvidenceService:
                 claim_pct is not None
                 and evidence_pct is not None
                 and abs(claim_pct - evidence_pct) > 20.0
+                and claim.target_value.lower() not in text_lower
+                and _comparable_percentages(claim.claim_text, passage_text)
             ):
                 # Guard against differing reporting years
                 passage_years = _extract_years(passage_text)
@@ -517,6 +578,15 @@ class EvidenceService:
                         ):
                             return EvidenceRelationship.CONTRADICTORY
 
+        # A claim that states a figure needs that figure confirmed. Talking about the same topic with a different
+        # number, or none, is context rather than support.
+        states_figure = bool(claim.target_value) and _plain_number(claim.target_value) is not None
+        figure_confirmed = states_figure and _figure_matches(claim, passage_text)
+        past_claim = claim.claim_type in ("achievement", "current_state")
+
+        if claim.claim_type == "policy" and _same_named_policy(claim.claim_text, passage_text):
+            return EvidenceRelationship.QUALIFYING if has_qualifying_language else EvidenceRelationship.SUPPORTING
+
         # ── SUPPORTING / QUALIFYING detection ─────────────────────────
         # Conservative requirement: reasonable relevance + metric presence + alignment
         if relevance_score >= 0.30 and matched_terms:
@@ -528,7 +598,7 @@ class EvidenceService:
 
             if metric_present:
                 # Direct quantitative match for any claim
-                if claim.target_value and claim.target_value.lower() in text_lower:
+                if figure_confirmed or (claim.target_value and claim.target_value.lower() in text_lower):
                     if has_qualifying_language:
                         return EvidenceRelationship.QUALIFYING
                     return EvidenceRelationship.SUPPORTING
@@ -540,9 +610,7 @@ class EvidenceService:
                     return EvidenceRelationship.SUPPORTING
 
                 # Achievement / current state claim supported by achievement or quantitative evidence
-                if claim.claim_type in ("achievement", "current_state") and (
-                    has_achievement_language or (claim.target_value and claim.target_value.lower() in text_lower)
-                ):
+                if past_claim and not states_figure and has_achievement_language:
                     if has_qualifying_language:
                         return EvidenceRelationship.QUALIFYING
                     return EvidenceRelationship.SUPPORTING
@@ -558,7 +626,8 @@ class EvidenceService:
                         return EvidenceRelationship.SUPPORTING
 
         # ── QUALIFYING detection (when not directly supporting) ─────────
-        if has_qualifying_language:
+        # A caveat only limits a claim it is clearly about; a loosely related one is just context
+        if has_qualifying_language and relevance_score >= 0.30:
             if claim.claim_type in ("target", "achievement", "current_state"):
                 return EvidenceRelationship.QUALIFYING
 
@@ -647,7 +716,12 @@ class EvidenceService:
         for section in sections_to_search:
             # Search at paragraph level within each section
             # Supports both double-newline and single-newline separated paragraphs
-            paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\r?\n", section.text) if p.strip()]
+            # The claim's own sentence is removed: a statement is never evidence for itself
+            paragraphs = [
+                passage
+                for block in re.split(r"\n\s*\n|\r?\n", section.text)
+                for passage in evidence_passages(block, claim.claim_text)
+            ]
             section_offset = 0
 
             for para_clean in paragraphs:
@@ -684,6 +758,9 @@ class EvidenceService:
                 if score < MIN_RELEVANCE_THRESHOLD or not has_substantive_match:
                     section_offset += para_len
                     continue
+
+                para_clean = trim_to_terms(para_clean, terms)
+                para_lower = para_clean.lower()
 
                 # Deduplication: normalize text for fingerprint
                 norm_text = re.sub(r"[^a-z0-9]", "", para_clean[:200].lower())

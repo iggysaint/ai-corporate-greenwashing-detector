@@ -399,13 +399,14 @@ def test_confidence_high_requires_llm_sample_coverage_and_breadth():
     assert score(single).confidence == ConfidenceLevel.MEDIUM
 
 
-def test_low_coverage_lowers_confidence():
+def test_low_coverage_gives_no_overall_score():
     evals = [ev(f"s{i}", mode=EvaluationMode.LLM) for i in range(10)] + [
         ev(f"x{i}", A.INSUFFICIENT_EVIDENCE, mode=EvaluationMode.LLM) for i in range(15)
     ]
     r = score(evals)
     assert r.evidence_coverage == 40
-    assert r.confidence == ConfidenceLevel.LOW
+    assert r.confidence == ConfidenceLevel.INSUFFICIENT
+    assert r.esg_integrity_score is None
 
 
 def test_coverage_is_not_described_as_corroboration():
@@ -518,6 +519,7 @@ def gse_analysis_response(evals, period="2024", doc_id="doc_gse_mtngh_2024"):
             market=MarketIdentifier.GH_GSE, source_type=DocumentSourceType.ANNUAL_REPORT,
             title=f"Scancom PLC (MTN Ghana) {period} Annual Report", reporting_period=period,
             source_url="https://mtn.com.gh/report.pdf", retrieval_status="retrieved", format="pdf",
+            source_origin="verified_catalog",
         ),
         total_claims_extracted=len(evals) + 2,
         evaluations=evals,

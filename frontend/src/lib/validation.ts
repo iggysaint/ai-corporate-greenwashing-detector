@@ -53,7 +53,7 @@ export function validateReportUrl(raw: string): ValidationResult {
   if (!parsed.hostname.includes(".")) {
     return { ok: false, error: "Use a publicly reachable host name." };
   }
-  return { ok: true, value: parsed.toString() };
+  return { ok: true, value };
 }
 
 /** Reporting period is free text on the backend (e.g. "2024", "FY2024"); keep it short and printable. */

@@ -1,9 +1,10 @@
-"""Main entry point for AI Corporate Greenwashing Detector FastAPI application."""
+"""Main entry point for Substantia FastAPI application."""
 
 from typing import Dict
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.company_routes import router as company_router
 from app.api.evaluation_routes import router as evaluation_router
@@ -11,6 +12,7 @@ from app.api.evidence_routes import router as evidence_router
 from app.api.gse_routes import router as gse_router
 from app.api.scoring_routes import router as scoring_router
 from app.utils.config import settings
+from app.utils.http_security import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.services.gse_service import (
     GSECompanyNotFoundError,
     GSEConnectionError,
@@ -28,9 +30,6 @@ from app.utils.exceptions import (
     EvaluationNotFoundError,
     EvidenceNotFoundError,
     FilingNotFoundError,
-    LLMOutputValidationError,
-    LLMProviderError,
-    LLMServiceError,
     SECConnectionError,
     SECRateLimitError,
     SECServiceError,
@@ -42,15 +41,33 @@ from app.utils.exceptions import (
 app = FastAPI(
     title=settings.APP_NAME,
     description="Analytical platform for evaluating corporate sustainability claims against SEC filings, Ghana Stock Exchange disclosures, and public corporate reports.",
-    version="0.8.0",
+    version="1.0.0",
+    # The interactive docs and schema are a development aid; a public host does not serve them
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
 )
 
+# Middleware added last runs first. CORS is outermost so that error responses (429, 503, 500) also carry
+# CORS headers; without them a browser would report a rate limit as a network failure.
+if settings.RATE_LIMIT_ENABLED:
+    app.add_middleware(
+        RateLimitMiddleware,
+        requests_per_minute=settings.RATE_LIMIT_PER_MINUTE,
+        analyses_per_minute=settings.ANALYSIS_RATE_LIMIT_PER_MINUTE,
+        max_concurrent_analyses=settings.MAX_CONCURRENT_ANALYSES,
+        trusted_proxy_hops=settings.TRUSTED_PROXY_HOPS,
+    )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.ALLOWED_HOSTS)
+app.add_middleware(SecurityHeadersMiddleware, hsts=settings.is_production)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ALLOW_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,  # the API uses no cookies or logins
+    allow_methods=["GET", "POST"],
+    allow_headers=["Accept", "Content-Type"],
+    expose_headers=["Retry-After"],
+    max_age=600,
 )
 
 
@@ -114,7 +131,7 @@ def document_retrieval_handler(request: Request, exc: DocumentRetrievalError) ->
 @app.exception_handler(DocumentParsingError)
 def document_parsing_handler(request: Request, exc: DocumentParsingError) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={"detail": str(exc), "error": "document_parsing_error"},
     )
 
@@ -140,30 +157,6 @@ def evaluation_not_found_handler(request: Request, exc: EvaluationNotFoundError)
     return JSONResponse(
         status_code=status.HTTP_404_NOT_FOUND,
         content={"detail": str(exc), "error": "evaluation_not_found"},
-    )
-
-
-@app.exception_handler(LLMProviderError)
-def llm_provider_handler(request: Request, exc: LLMProviderError) -> JSONResponse:
-    return JSONResponse(
-        status_code=status.HTTP_502_BAD_GATEWAY,
-        content={"detail": str(exc), "error": "llm_provider_error"},
-    )
-
-
-@app.exception_handler(LLMOutputValidationError)
-def llm_output_validation_handler(request: Request, exc: LLMOutputValidationError) -> JSONResponse:
-    return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": str(exc), "error": "llm_output_validation_error"},
-    )
-
-
-@app.exception_handler(LLMServiceError)
-def llm_service_handler(request: Request, exc: LLMServiceError) -> JSONResponse:
-    return JSONResponse(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"detail": str(exc), "error": "llm_service_error"},
     )
 
 
@@ -196,7 +189,7 @@ def gse_ticker_validation_handler(request: Request, exc: GSETickerValidationErro
 @app.exception_handler(GSEDocumentSourceRequiredError)
 def gse_document_source_required_handler(request: Request, exc: GSEDocumentSourceRequiredError) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={"detail": str(exc), "error": "gse_document_source_required"},
     )
 
@@ -228,7 +221,7 @@ def gse_document_retrieval_handler(request: Request, exc: GSEDocumentRetrievalEr
 @app.exception_handler(GSEDocumentParsingError)
 def gse_document_parsing_handler(request: Request, exc: GSEDocumentParsingError) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={"detail": str(exc), "error": "gse_document_parsing_error"},
     )
 

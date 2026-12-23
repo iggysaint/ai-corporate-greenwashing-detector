@@ -1,4 +1,4 @@
-"""Domain models for AI Corporate Greenwashing Detector."""
+"""Domain models for Substantia."""
 
 from app.models.claim import (
     CATEGORY_TO_GROUP,
@@ -35,7 +35,6 @@ from app.models.evaluation import (
     EvaluationMode,
     EvaluationSummary,
     EvidenceReference,
-    LLMRawAssessment,
     SingleClaimEvaluationResponse,
 )
 from app.models.filing import CompanyFilingsResponse, CompanyLatestFilingResponse, SECFiling
@@ -88,7 +87,6 @@ __all__ = [
     "EvaluationConfidence",
     "EvaluationMode",
     "EvidenceReference",
-    "LLMRawAssessment",
     "ClaimEvaluation",
     "EvaluationSummary",
     "CompanyEvaluationResponse",

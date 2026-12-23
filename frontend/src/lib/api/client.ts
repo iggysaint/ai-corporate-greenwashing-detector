@@ -129,6 +129,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   let response: Response;
+  let text: string;
   try {
     response = await fetch(url, {
       method,
@@ -136,6 +137,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       signal: controller.signal,
       cache: "no-store",
     });
+    text = await response.text(); // inside the try: connections also drop halfway through a reply
   } catch (err) {
     if (timedOut) {
       throw new ApiError({
@@ -150,8 +152,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw new ApiError({
       kind: "network",
       message:
-        `Could not reach the analysis API at ${getApiBaseUrl()}. Check that the FastAPI server is running ` +
-        `and that its CORS_ALLOW_ORIGINS includes this site's origin.` +
+        `Could not reach the API at ${getApiBaseUrl()}. Is it running, and does CORS_ALLOW_ORIGINS include this site?` +
         (err instanceof Error && err.message ? ` (${err.message})` : ""),
       url,
     });
@@ -160,7 +161,6 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     signal?.removeEventListener("abort", onExternalAbort);
   }
 
-  const text = await response.text();
   let body: unknown = null;
   if (text.length > 0) {
     try {
@@ -193,70 +193,55 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   return body as T;
 }
 
-/** User-facing headline and guidance for an error, keyed by HTTP status and backend error code. */
-export function describeError(error: unknown): { title: string; message: string; hint: string | null } {
+/** What went wrong and what to do about it, in plain words. The backend's own message is included when useful. */
+export function describeError(error: unknown): { title: string; message: string } {
   if (!isApiError(error)) {
-    return {
-      title: "Unexpected error",
-      message: error instanceof Error ? error.message : String(error),
-      hint: null,
-    };
+    return { title: "Something unexpected happened", message: error instanceof Error ? error.message : String(error) };
   }
   switch (error.kind) {
     case "network":
-      return { title: "Analysis API unreachable", message: error.message, hint: null };
+      return {
+        title: "Can't reach the analysis server",
+        message: "Check your connection and try again. If the server has just been started, give it a minute.",
+      };
     case "timeout":
       return {
-        title: "Request timed out",
-        message: error.message,
-        hint: "Large filings and PDF reports can take several minutes on a cold server. Try again; completed work is cached by the backend.",
+        title: "This is taking too long",
+        message: "Long reports can exceed the time limit. Try again: the server keeps the parts it already finished.",
       };
     case "aborted":
-      return { title: "Request cancelled", message: error.message, hint: null };
+      return { title: "Stopped", message: "You stopped this request." };
     case "parse":
-      return { title: "Unreadable response", message: error.message, hint: null };
+      return { title: "The server sent an unreadable reply", message: "Try again in a moment." };
     case "http":
       break;
   }
-
-  const code = error.code;
-  if (code === "gse_document_source_required") {
-    return {
-      title: "Report URL required",
-      message: error.message,
-      hint: "This issuer has no verified public report on file. Provide a public annual or sustainability report URL to run the assessment.",
-    };
-  }
-  if (code === "ssrf_security_violation") {
-    return {
-      title: "URL not permitted",
-      message: error.message,
-      hint: "The backend blocks private, local and otherwise unsafe addresses. Use a publicly hosted report URL.",
-    };
-  }
+  const byCode: Record<string, { title: string; message: string }> = {
+    gse_document_source_required: {
+      title: "A report link is needed",
+      message: "There is no verified report on file for this selection. Paste a link to one of the company's public reports.",
+    },
+    ssrf_security_violation: {
+      title: "That link can't be used",
+      message: "It points to a private or internal address. Use the public web link to the report.",
+    },
+    security_validation_error: { title: "That link can't be used", message: error.message },
+    rate_limited: { title: "Too many requests", message: error.message },
+    server_busy: { title: "The server is busy", message: error.message },
+  };
+  if (error.code && byCode[error.code]) return byCode[error.code];
 
   switch (error.status) {
     case 400:
-      return { title: "Invalid request", message: error.message, hint: "Check the ticker symbol or the submitted URL." };
-    case 403:
-      return { title: "Request blocked", message: error.message, hint: null };
-    case 404:
-      return { title: "Not found", message: error.message, hint: "Verify the ticker symbol and selected market." };
     case 422:
-      return { title: "Request could not be processed", message: error.message, hint: null };
+      return { title: "Check what you entered", message: error.message };
+    case 404:
+      return { title: "Not found", message: `${error.message} Check the ticker and the market.` };
     case 502:
-      return {
-        title: "Upstream source failed",
-        message: error.message,
-        hint: "The filing or report source could not be retrieved or parsed. The source may be temporarily unavailable.",
-      };
+      return { title: "The source document couldn't be read", message: error.message };
     case 503:
-      return {
-        title: "Service temporarily unavailable",
-        message: error.message,
-        hint: "An upstream data provider is rate-limiting or unreachable. Wait a moment and retry.",
-      };
+      return { title: "The data source isn't responding", message: `${error.message} Try again in a moment.` };
     default:
-      return { title: `Server error (HTTP ${error.status})`, message: error.message, hint: null };
+      return { title: "The server hit a problem", message: error.message };
   }
 }

@@ -37,8 +37,10 @@ from app.models.market import (
     GSEAnalysisResponse,
     GSECompany,
     MarketIdentifier,
+    SourceOrigin,
 )
 from app.models.scoring import (
+    AssessedSource,
     ClaimScoreDetail,
     ConfidenceLevel,
     DimensionalScore,
@@ -49,7 +51,8 @@ from app.models.scoring import (
 )
 from app.services.gse_service import GHANA_ESG_SECTORS, GSEService, get_gse_service, normalize_gse_ticker
 from app.services.llm_service import LLMService, get_llm_service
-from app.services.sec_service import normalize_and_validate_ticker
+from app.services.sec_service import SECService, normalize_and_validate_ticker
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
@@ -189,8 +192,8 @@ class ScoringService:
         self._gse_service = gse_service
         # In-memory only (no database in this phase). Keys are market-qualified to keep
         # US SEC and GSE tickers separate.
-        self._score_cache: Dict[str, ESGScoreBreakdownResponse] = {}
-        self._score_history: Dict[str, Dict[str, ESGIntegrityScoreResponse]] = {}
+        self._score_cache: Dict[str, ESGScoreBreakdownResponse] = BoundedCache(64)
+        self._score_history: Dict[str, Dict[str, ESGIntegrityScoreResponse]] = BoundedCache(256)
 
     @property
     def llm_service(self) -> LLMService:
@@ -304,6 +307,15 @@ class ScoringService:
                 f"Only {len(assessable)} assessable claim(s) mapped to E/S/G; at least {min_claims} are required "
                 "before an overall score is produced. This reflects limited disclosure data, not a low score."
             )
+        elif evidence_coverage < s.SCORE_MIN_EVIDENCE_COVERAGE:
+            overall = None
+            status = ScoreStatus.INSUFFICIENT_DATA
+            confidence = ConfidenceLevel.INSUFFICIENT
+            insufficient_reason = (
+                f"Relevant evidence was found for only {evidence_coverage:g}% of the claims; at least "
+                f"{s.SCORE_MIN_EVIDENCE_COVERAGE:g}% is needed before an overall score is produced. A score based on "
+                "the remaining minority of claims would be misleading."
+            )
         else:
             overall = _round_score(
                 sum(pillar_eff[p] * raw_pillar_scores[p] for p in pillar_eff) / eff_total
@@ -366,6 +378,7 @@ class ScoringService:
                 "low_materiality_max_share": s.SCORE_LOW_MATERIALITY_MAX_SHARE,
                 "pillar_base_weights": base_weights,
                 "min_assessable_claims": min_claims,
+                "min_evidence_coverage": s.SCORE_MIN_EVIDENCE_COVERAGE,
                 "confidence_capped_for_rule_based": s.SCORE_CAP_CONFIDENCE_FOR_RULE_BASED and all_rule_based,
                 "rounding": "scores and percentages rounded to whole numbers",
             },
@@ -404,6 +417,7 @@ class ScoringService:
             claim_type=ev.claim_type,
             category=ev.category,
             category_group=ev.category_group,
+            claim_section_id=ev.claim_section_id,
             assessment=ev.assessment,
             base_score=base,
             evidence_quality_adjustment=adjustment,
@@ -414,6 +428,8 @@ class ScoringService:
             sector_priority_match=sector_match,
             referenced_evidence_ids=[r.evidence_id for r in ev.referenced_evidence],
             referenced_evidence=list(ev.referenced_evidence),
+            confidence=ev.confidence,
+            caveats=list(ev.caveats),
             caveats_count=len(ev.caveats),
             reasoning=ev.reasoning,
         )
@@ -699,6 +715,16 @@ class ScoringService:
             industry=None,
             source_document_references=refs,
         )
+        breakdown.source = AssessedSource(
+            document_id=resp.filing_accession_number,
+            title=f"{company.company_name} Form {resp.form_type}",
+            source_type=DocumentSourceType.SEC_10K,
+            origin=SourceOrigin.SEC_EDGAR,
+            url=SECService.build_filing_index_url(company.cik, resp.filing_accession_number)
+            if company.cik.isdigit() else None,
+            reporting_period=period,
+            published=resp.filing_date,
+        )
         self._store(MarketIdentifier.US_SEC, clean, resp.filing_accession_number, breakdown)
         return breakdown
 
@@ -737,14 +763,35 @@ class ScoringService:
             industry=company.industry,
             source_document_references=refs,
         )
-        self._store(MarketIdentifier.GH_GSE, clean, doc.document_id, breakdown)
+        breakdown.source = AssessedSource(
+            document_id=doc.document_id,
+            title=doc.title,
+            source_type=doc.source_type,
+            origin=doc.source_origin or SourceOrigin.USER_SUBMITTED,
+            url=doc.source_url,
+            reporting_period=doc.reporting_period,
+            published=doc.publication_date,
+        )
+        # A link supplied by one user must never become "the" result other users see for that company:
+        # it is returned to the requester only.
+        if breakdown.source.origin != SourceOrigin.USER_SUBMITTED:
+            is_default = source_url is None and reporting_period is None
+            self._store(MarketIdentifier.GH_GSE, clean, doc.document_id, breakdown, latest=is_default)
         return breakdown
 
-    def _store(self, market: MarketIdentifier, ticker: str, document_key: str, breakdown: ESGScoreBreakdownResponse) -> None:
-        """Cache the latest score and record one history entry per distinct document and
+    def _store(
+        self,
+        market: MarketIdentifier,
+        ticker: str,
+        document_key: str,
+        breakdown: ESGScoreBreakdownResponse,
+        latest: bool = True,
+    ) -> None:
+        """Cache the latest score (default document only) and record one history entry per distinct document and
         methodology version (re-scoring the same document replaces its entry)."""
         key = self._key(market, ticker)
-        self._score_cache[key] = breakdown
+        if latest:
+            self._score_cache[key] = breakdown
         entry_key = f"{document_key}|{breakdown.methodology_version}"
         self._score_history.setdefault(key, {})[entry_key] = self._summary(breakdown)
 

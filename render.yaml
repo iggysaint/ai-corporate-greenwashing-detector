@@ -1,0 +1,22 @@
+# Render blueprint for the Substantia API (free plan). See docs/DEPLOYMENT.md.
+services:
+  - type: web
+    name: substantia-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      # Asked for when you create the service; never stored in this file.
+      - key: SEC_USER_AGENT
+        sync: false
+      - key: CORS_ALLOW_ORIGINS
+        sync: false
+      - key: MAX_CONCURRENT_ANALYSES
+        value: "1"
+      # All visitors arrive through the host's proxy and share one allowance (TRUSTED_PROXY_HOPS is 0).
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "300"
+      - key: ANALYSIS_RATE_LIMIT_PER_MINUTE
+        value: "30"

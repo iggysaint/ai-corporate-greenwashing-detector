@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { LoadingState } from "@/components/ui/states";
-import { CompanyView } from "./company-view";
+import { Loading } from "@/components/ui";
+import { CompanyPage } from "./company-page";
 
-export const metadata: Metadata = { title: "Company Profile" };
+export const metadata: Metadata = { title: "Company" };
 
-export default function CompanyPage() {
+export default function Page() {
   return (
-    <Suspense fallback={<LoadingState label="Loading company…" />}>
-      <CompanyView />
+    <Suspense fallback={<Loading>Opening company</Loading>}>
+      <CompanyPage />
     </Suspense>
   );
 }

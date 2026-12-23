@@ -12,15 +12,14 @@ Provides robust defenses against:
 
 import ipaddress
 import logging
-import re
 import socket
-from typing import Optional, Set, Tuple
-from urllib.parse import urlparse
+import time
+from typing import List, Optional, Set, Tuple
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from app.utils.exceptions import (
-    GreenwashingDetectorError,
     SecurityValidationError,
     SSRFSecurityError,
 )
@@ -30,15 +29,17 @@ logger = logging.getLogger(__name__)
 # Maximum document download size: 50 MB
 MAX_DOCUMENT_DOWNLOAD_BYTES = 50 * 1024 * 1024
 
+# Wall-clock budget for one download, so a deliberately slow server cannot hold a worker
+MAX_DOWNLOAD_SECONDS = 120.0
+MAX_REDIRECTS = 5
+MAX_URL_LENGTH = 2048
+
+# Host name suffixes that only ever name internal machines
+INTERNAL_SUFFIXES = (".localhost", ".localdomain", ".internal", ".local", ".lan")
+
 # Allowed schemes for external document retrieval
 ALLOWED_SCHEMES: Set[str] = {"http", "https"}
 
-# Blocked ports (common non-HTTP and sensitive service ports)
-BLOCKED_PORTS: Set[int] = {
-    21, 22, 23, 25, 53, 69, 110, 119, 123, 135, 137, 138, 139,
-    143, 161, 389, 445, 636, 1433, 1521, 2049, 3306, 3389,
-    5432, 5900, 6379, 8000, 8080, 8443, 9200, 11211, 27017,
-}
 # Standard allowed HTTP/HTTPS ports
 ALLOWED_PORTS: Set[int] = {80, 443}
 
@@ -58,7 +59,10 @@ ALLOWED_CONTENT_TYPE_PREFIXES = (
 )
 
 
-# SecurityValidationError and SSRFSecurityError imported from app.utils.exceptions above
+DOWNLOAD_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; Substantia/1.0; document retrieval)",
+    "Accept": "application/pdf,text/html,application/xhtml+xml,text/plain,*/*;q=0.8",
+}
 
 
 def is_ip_restricted(ip_str: str) -> Tuple[bool, str]:
@@ -89,170 +93,172 @@ def is_ip_restricted(ip_str: str) -> Tuple[bool, str]:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         return is_ip_restricted(str(ip.ipv4_mapped))
 
+    # Catch-all for anything not publicly routable (e.g. carrier-grade NAT, 100.64.0.0/10)
+    if not ip.is_global:
+        return True, "Address is not publicly routable"
+
     return False, ""
 
 
-def validate_external_url(url: str) -> str:
-    """Validate that an external URL is safe for downloading public corporate documents.
-
-    Enforces:
-    - Scheme must be http or https
-    - Hostname must be present and resolve only to public IP addresses
-    - Rejection of private/internal IPs, localhost, and cloud metadata IPs (SSRF protection)
-    - Rejection of blocked file extensions
-
-    Returns:
-        The validated URL string.
+def validate_url_format(url: str) -> str:
+    """Check scheme, credentials, port, host and extension without touching the network.
 
     Raises:
-        SecurityValidationError: If the URL fails scheme, extension, or format validation.
-        SSRFSecurityError: If the URL targets private or loopback IP ranges.
+        SecurityValidationError: If the URL is malformed or not an acceptable document link.
+        SSRFSecurityError: If the host is localhost or a literal non-public IP address.
     """
     if not url or not isinstance(url, str):
         raise SecurityValidationError("URL cannot be empty")
 
     clean_url = url.strip()
+    if len(clean_url) > MAX_URL_LENGTH:
+        raise SecurityValidationError("URL is too long")
+    if any(ord(ch) < 0x21 or ord(ch) == 0x7F for ch in clean_url) or "\\" in clean_url:
+        raise SecurityValidationError("URL contains characters that are not permitted")
 
     try:
         parsed = urlparse(clean_url)
-    except Exception as err:
-        raise SecurityValidationError(f"Malformed URL: {err}") from err
+        port = parsed.port
+        hostname = parsed.hostname
+    except ValueError as err:
+        raise SecurityValidationError("Malformed URL") from err
 
-    # 1. Scheme check
     if not parsed.scheme or parsed.scheme.lower() not in ALLOWED_SCHEMES:
         raise SecurityValidationError(
             f"Unsupported URL scheme '{parsed.scheme}'. Only HTTP and HTTPS are permitted."
         )
-
-    # 2. Hostname check
-    hostname = parsed.hostname
     if not hostname:
         raise SecurityValidationError("URL must include a valid hostname")
+    if parsed.username is not None or parsed.password is not None:
+        raise SecurityValidationError("URLs containing credentials are not permitted")
+    if port is not None and port not in ALLOWED_PORTS:
+        raise SecurityValidationError(f"Port {port} is not permitted. Only standard web ports are allowed.")
 
-    # 3. Block explicit localhost names
-    lower_host = hostname.lower()
-    if lower_host in {"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"}:
-        raise SSRFSecurityError("Access to localhost is prohibited.")
+    host = hostname.lower().rstrip(".")
+    if host in {"localhost", "ip6-localhost", "ip6-loopback"} or host.endswith(INTERNAL_SUFFIXES):
+        raise SSRFSecurityError("Access to internal addresses is prohibited.")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        if is_ip_restricted(host)[0]:
+            raise SSRFSecurityError("Access to internal addresses is prohibited.")
 
-    # 4. Check for blocked extensions in URL path
     path_lower = parsed.path.lower()
     for ext in BLOCKED_EXTENSIONS:
         if path_lower.endswith(ext):
             raise SecurityValidationError(
                 f"File type with extension '{ext}' is not permitted. Only corporate document formats (PDF, HTML) are allowed."
             )
+    return clean_url
 
-    # 5. Resolve hostname to IP and check for private ranges
+
+def resolve_public_addresses(url: str) -> List[str]:
+    """Resolve the URL's host and return its addresses, refusing if any of them is not public.
+
+    The error text never includes the resolved address, so the API cannot be used to map private DNS.
+    """
+    parsed = urlparse(url)
+    hostname = parsed.hostname or ""
     try:
         addr_info = socket.getaddrinfo(hostname, parsed.port or 443, proto=socket.IPPROTO_TCP)
-    except socket.gaierror as err:
-        # If DNS resolution fails, raise SecurityValidationError
-        raise SecurityValidationError(f"Cannot resolve hostname '{hostname}': {err}") from err
+    except (socket.gaierror, UnicodeError) as err:
+        raise SecurityValidationError(f"Cannot resolve hostname '{hostname}'") from err
 
-    resolved_ips = {item[4][0] for item in addr_info}
-    for ip_str in resolved_ips:
-        restricted, reason = is_ip_restricted(ip_str)
+    addresses = list(dict.fromkeys(item[4][0] for item in addr_info))
+    if not addresses:
+        raise SecurityValidationError(f"Cannot resolve hostname '{hostname}'")
+    for address in addresses:
+        restricted, reason = is_ip_restricted(address)
         if restricted:
-            logger.warning("SSRF blocked: URL '%s' resolved to restricted IP %s (%s)", clean_url, ip_str, reason)
-            raise SSRFSecurityError(
-                f"Access to restricted IP address ({ip_str}) for hostname '{hostname}' is prohibited: {reason}."
-            )
+            logger.warning("SSRF blocked: host '%s' resolved to %s (%s)", hostname, address, reason)
+            raise SSRFSecurityError("Access to internal addresses is prohibited.")
+    # Prefer IPv4: many container hosts have no outbound IPv6
+    return sorted(addresses, key=lambda a: ":" in a)
 
+
+def validate_external_url(url: str) -> str:
+    """Validate that a URL is acceptable and that its host resolves only to public addresses."""
+    clean_url = validate_url_format(url)
+    resolve_public_addresses(clean_url)
     return clean_url
+
+
+def _pinned_request(client: httpx.Client, url: str) -> httpx.Request:
+    """Build a request that connects to the exact address that was just validated.
+
+    Validating a name and then letting the HTTP library resolve it again leaves a gap (DNS rebinding) in
+    which the name can be switched to an internal address. The TLS certificate is still checked against
+    the original host name.
+    """
+    address = resolve_public_addresses(url)[0]
+    original = httpx.URL(url)
+    return client.build_request(
+        "GET",
+        original.copy_with(host=address),
+        headers={**DOWNLOAD_HEADERS, "Host": original.netloc.decode("ascii")},
+        extensions={"sni_hostname": original.raw_host.decode("ascii")},
+    )
 
 
 def safe_download_document(
     url: str,
-    client: Optional[httpx.Client] = None,
     max_bytes: int = MAX_DOCUMENT_DOWNLOAD_BYTES,
     timeout_seconds: float = 45.0,
+    transport: Optional[httpx.BaseTransport] = None,
 ) -> Tuple[bytes, str]:
-    """Safely stream-download a public corporate document with strict SSRF and size bounds.
+    """Download a public corporate document with SSRF protection and strict limits.
 
-    Args:
-        url: URL of the document to download.
-        client: Optional httpx.Client instance.
-        max_bytes: Maximum allowed download size in bytes (default: 50MB).
-        timeout_seconds: Timeout for connect and read operations.
+    Always uses its own HTTP client: redirects are never followed automatically, and every hop is
+    validated and pinned before connecting. `transport` exists for tests.
 
     Returns:
         Tuple of (content_bytes, content_type_header).
 
     Raises:
-        SecurityValidationError: If URL or size validation fails.
-        SSRFSecurityError: If URL or any redirect target resolves to private ranges.
-        httpx.HTTPError: If HTTP network or status errors occur.
+        SecurityValidationError: If the URL, size, type or redirect chain is not acceptable.
+        SSRFSecurityError: If the URL or any redirect target is not a public address.
+        httpx.HTTPError: If a network or HTTP status error occurs.
     """
-    validated_url = validate_external_url(url)
+    current_url = validate_url_format(url)
+    deadline = time.monotonic() + MAX_DOWNLOAD_SECONDS
+    too_large = f"Document exceeds the maximum allowed size of {max_bytes / (1024 * 1024):.0f} MB."
 
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-        "Accept": "application/pdf,text/html,application/xhtml+xml,text/plain,*/*;q=0.8",
-    }
+    with httpx.Client(
+        timeout=httpx.Timeout(timeout_seconds, connect=10.0),
+        follow_redirects=False,
+        trust_env=False,  # a proxy would resolve names itself and defeat address pinning
+        transport=transport,
+    ) as client:
+        for _ in range(MAX_REDIRECTS + 1):
+            response = client.send(_pinned_request(client, current_url), stream=True)
+            try:
+                if response.is_redirect:
+                    current_url = validate_url_format(urljoin(current_url, response.headers["location"]))
+                    continue
 
-    should_close_client = False
-    if client is None:
-        client = httpx.Client(
-            timeout=httpx.Timeout(timeout_seconds, connect=10.0),
-            follow_redirects=False,  # We validate redirects manually to prevent SSRF via redirect!
-        )
-        should_close_client = True
+                response.raise_for_status()
 
-    try:
-        current_url = validated_url
-        max_redirects = 5
+                content_type = response.headers.get("content-type", "").lower()
+                if content_type and not content_type.startswith(ALLOWED_CONTENT_TYPE_PREFIXES):
+                    raise SecurityValidationError(
+                        "The link does not point to a PDF or HTML document. That content type is not permitted."
+                    )
 
-        for _ in range(max_redirects):
-            response = client.send(
-                client.build_request("GET", current_url, headers=headers),
-                stream=True,
-            )
+                declared = response.headers.get("content-length", "")
+                if declared.isdigit() and int(declared) > max_bytes:
+                    raise SecurityValidationError(too_large)
 
-            # Handle redirects securely: validate new location before following!
-            if response.is_redirect:
-                location = response.headers.get("location")
+                content = bytearray()
+                for chunk in response.iter_bytes(chunk_size=65536):
+                    content.extend(chunk)
+                    if len(content) > max_bytes:
+                        raise SecurityValidationError(too_large)
+                    if time.monotonic() > deadline:
+                        raise httpx.ReadTimeout("Download exceeded the time limit")
+                return bytes(content), content_type
+            finally:
                 response.close()
-                if not location:
-                    raise SecurityValidationError("Redirect response missing Location header")
-                # Resolve relative redirects
-                from urllib.parse import urljoin
-                next_url = urljoin(current_url, location)
-                # Validate the redirect target against SSRF!
-                current_url = validate_external_url(next_url)
-                continue
 
-            response.raise_for_status()
-
-            # Check declared Content-Length before downloading full body
-            declared_len = response.headers.get("content-length")
-            if declared_len and declared_len.isdigit():
-                if int(declared_len) > max_bytes:
-                    response.close()
-                    raise SecurityValidationError(
-                        f"Document size ({int(declared_len):,} bytes) exceeds the maximum allowed limit of {max_bytes:,} bytes (50 MB)."
-                    )
-
-            # Stream response body with strict byte counter
-            content_chunks = []
-            total_downloaded = 0
-
-            for chunk in response.iter_bytes(chunk_size=65536):
-                total_downloaded += len(chunk)
-                if total_downloaded > max_bytes:
-                    response.close()
-                    raise SecurityValidationError(
-                        f"Document download exceeded maximum allowed size of {max_bytes:,} bytes (50 MB)."
-                    )
-                content_chunks.append(chunk)
-
-            response.close()
-            content_bytes = b"".join(content_chunks)
-            content_type = response.headers.get("content-type", "").lower()
-
-            return content_bytes, content_type
-
-        raise SecurityValidationError("Too many redirects during document retrieval")
-
-    finally:
-        if should_close_client:
-            client.close()
+    raise SecurityValidationError("Too many redirects during document retrieval")

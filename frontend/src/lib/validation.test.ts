@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confidenceAdjustment, formatPercent, formatScore, formatSigned } from "./format";
+import { formatDate, formatPercent, formatScore, formatSigned } from "./format";
 import { safeExternalUrl, validateReportingPeriod, validateReportUrl, validateTicker } from "./validation";
 
 describe("validateTicker", () => {
@@ -61,11 +61,11 @@ describe("formatting of missing values", () => {
   });
 });
 
-describe("confidenceAdjustment", () => {
-  it("reads only the backend's explicit confidence reasons", () => {
-    expect(confidenceAdjustment(["+3: high evaluation confidence", "+3: mean cited-evidence relevance 0.45 >= 0.40"])).toBe("high");
-    expect(confidenceAdjustment(["-3: low evaluation confidence"])).toBe("low");
-    expect(confidenceAdjustment(["-3: no validated evidence citation"])).toBeNull();
-    expect(confidenceAdjustment([])).toBeNull();
+describe("formatDate", () => {
+  it("never dresses up unknown text as a date", () => {
+    expect(formatDate("2025-03-01")).toBe("1 March 2025");
+    expect(formatDate("unknown")).toBeNull();
+    expect(formatDate("2024")).toBeNull();
+    expect(formatDate(null)).toBeNull();
   });
 });

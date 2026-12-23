@@ -1,11 +1,11 @@
-import { Compass } from "lucide-react";
-import { ButtonLink } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/states";
+import { ButtonLink } from "@/components/ui";
 
 export default function NotFound() {
   return (
-    <EmptyState icon={Compass} title="Page not found" action={<ButtonLink href="/">Back to overview</ButtonLink>}>
-      The page you requested does not exist.
-    </EmptyState>
+    <div className="py-20">
+      <h1 className="text-3xl font-bold">There&apos;s no page here</h1>
+      <p className="mt-3 mb-6">The address may be mistyped or out of date.</p>
+      <ButtonLink href="/">Find a company</ButtonLink>
+    </div>
   );
 }

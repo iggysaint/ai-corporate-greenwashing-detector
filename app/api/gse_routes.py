@@ -66,12 +66,12 @@ def get_gse_company_detail(ticker: str) -> GSECompanyDetailResponse:
 )
 def retrieve_gse_document(
     ticker: str,
-    source_url: str = Query(..., description="Direct URL to the corporate document"),
+    source_url: str = Query(..., max_length=2048, description="Direct URL to the corporate document"),
     source_type: DocumentSourceType = Query(
         DocumentSourceType.ANNUAL_REPORT,
         description="Type of document being retrieved",
     ),
-    reporting_period: Optional[str] = Query(None, description="Reporting period (e.g., '2024')"),
+    reporting_period: Optional[str] = Query(None, max_length=20, description="Reporting period (e.g., '2024')"),
 ) -> GSEDocumentResponse:
     """Retrieve a document from a URL and extract its text content."""
     service = get_gse_service()
@@ -97,12 +97,12 @@ def retrieve_gse_document(
 )
 def analyze_gse_document(
     ticker: str,
-    source_url: Optional[str] = Query(None, description="Optional direct URL to corporate document"),
+    source_url: Optional[str] = Query(None, max_length=2048, description="Optional direct URL to corporate document"),
     source_type: DocumentSourceType = Query(
         DocumentSourceType.ANNUAL_REPORT,
         description="Type of document",
     ),
-    reporting_period: Optional[str] = Query(None, description="Reporting period (e.g. '2024')"),
+    reporting_period: Optional[str] = Query(None, max_length=20, description="Reporting period (e.g. '2024')"),
 ) -> GSEAnalysisResponse:
     """Execute end-to-end analysis on a GSE document."""
     service = get_gse_service()
@@ -140,8 +140,9 @@ def get_ghana_esg_keywords(
 )
 def get_gse_company_score(
     ticker: str,
-    source_url: Optional[str] = Query(None, description="Optional direct URL to corporate document"),
-    reporting_period: Optional[str] = Query(None, description="Reporting period (e.g. '2024')"),
+    source_url: Optional[str] = Query(None, max_length=2048, description="Optional direct URL to corporate document"),
+    source_type: DocumentSourceType = Query(DocumentSourceType.ANNUAL_REPORT, description="Type of document"),
+    reporting_period: Optional[str] = Query(None, max_length=20, description="Reporting period (e.g. '2024')"),
     scoring_service: ScoringService = Depends(get_scoring_service),
 ) -> ESGIntegrityScoreResponse:
     """Retrieve the primary ESG Integrity Score response for a GSE company."""
@@ -149,6 +150,7 @@ def get_gse_company_score(
         breakdown = scoring_service.calculate_gse_score(
             ticker=ticker,
             source_url=source_url,
+            source_type=source_type,
             reporting_period=reporting_period,
         )
         return ESGIntegrityScoreResponse(
@@ -185,8 +187,9 @@ def get_gse_company_score_history(
 )
 def get_gse_company_score_breakdown(
     ticker: str,
-    source_url: Optional[str] = Query(None, description="Optional direct URL to corporate document"),
-    reporting_period: Optional[str] = Query(None, description="Reporting period (e.g. '2024')"),
+    source_url: Optional[str] = Query(None, max_length=2048, description="Optional direct URL to corporate document"),
+    source_type: DocumentSourceType = Query(DocumentSourceType.ANNUAL_REPORT, description="Type of document"),
+    reporting_period: Optional[str] = Query(None, max_length=20, description="Reporting period (e.g. '2024')"),
     scoring_service: ScoringService = Depends(get_scoring_service),
 ) -> ESGScoreBreakdownResponse:
     """Retrieve the detailed ESG Integrity Score breakdown for a GSE company."""
@@ -194,6 +197,7 @@ def get_gse_company_score_breakdown(
         return scoring_service.calculate_gse_score(
             ticker=ticker,
             source_url=source_url,
+            source_type=source_type,
             reporting_period=reporting_period,
         )
     return scoring_service.get_company_score_breakdown(ticker=ticker, market=MarketIdentifier.GH_GSE)

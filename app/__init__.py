@@ -1,1 +1,1 @@
-"""AI Corporate Greenwashing Detector package."""
+"""Substantia package."""

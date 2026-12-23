@@ -1,19 +1,14 @@
-"""Unit tests for Phase 6 LLMService and Consistency Evaluation Engine.
+"""Unit tests for the Phase 6 rule-based Consistency Evaluation Engine (LLMService).
 
 Tests:
 - Every assessment category (supported, partially_supported, inconsistent, unsubstantiated, insufficient_evidence)
-- Evidence ID validation & rejection of fabricated citations
 - Empty evidence handling (insufficient_evidence)
 - Contradictory evidence handling (inconsistent)
 - Distinction between forward-looking targets and historical achievements
-- Provider error handling & fallback
-- Malformed LLM output handling
+- Non-sustainability claim exclusion
 - In-memory evaluation caching
 """
 
-import json
-from unittest.mock import MagicMock, patch
-import httpx
 import pytest
 
 from app.models.claim import Claim, ClaimCategoryGroup, ClaimType
@@ -21,7 +16,6 @@ from app.models.evaluation import (
     AssessmentCategory,
     EvaluationConfidence,
     EvaluationMode,
-    EvidenceReference,
 )
 from app.models.evidence import Evidence, EvidenceRelationship, EvidenceStrength, EvidenceType
 from app.models.filing import SECFiling
@@ -117,7 +111,7 @@ def create_evidence(
 
 # 1. Insufficient Evidence when no evidence passages exist
 def test_evaluation_insufficient_evidence_when_empty() -> None:
-    service = LLMService(settings=Settings(OPENAI_API_KEY=None))
+    service = LLMService(settings=Settings())
     claim = create_claim("cl_empty")
 
     evaluation = service.evaluate_claim(claim, [])
@@ -130,7 +124,7 @@ def test_evaluation_insufficient_evidence_when_empty() -> None:
 
 # 2. Supported Target Claim
 def test_evaluation_supported_target_claim() -> None:
-    service = LLMService(settings=Settings(OPENAI_API_KEY=None))
+    service = LLMService(settings=Settings())
     claim = create_claim("cl_target", claim_type=ClaimType.TARGET.value)
     ev = create_evidence(
         "ev_sup1",
@@ -149,7 +143,7 @@ def test_evaluation_supported_target_claim() -> None:
 
 # 3. Partially Supported Claim with Material Qualifying Evidence
 def test_evaluation_partially_supported_with_qualifying_evidence() -> None:
-    service = LLMService(settings=Settings(OPENAI_API_KEY=None))
+    service = LLMService(settings=Settings())
     claim = create_claim("cl_part", claim_type=ClaimType.TARGET.value)
     ev_sup = create_evidence(
         "ev_sup",
@@ -173,7 +167,7 @@ def test_evaluation_partially_supported_with_qualifying_evidence() -> None:
 
 # 4. Inconsistent Claim with Contradictory Evidence
 def test_evaluation_inconsistent_contradictory_evidence() -> None:
-    service = LLMService(settings=Settings(OPENAI_API_KEY=None))
+    service = LLMService(settings=Settings())
     claim = create_claim(
         "cl_contra",
         claim_text="We achieved 100% renewable electricity in 2025.",
@@ -198,7 +192,7 @@ def test_evaluation_inconsistent_contradictory_evidence() -> None:
 
 # 5. Unsubstantiated Achievement Claim when Only Context or Targets Exist
 def test_evaluation_unsubstantiated_achievement_without_proof() -> None:
-    service = LLMService(settings=Settings(OPENAI_API_KEY=None))
+    service = LLMService(settings=Settings())
     claim = create_claim(
         "cl_unsub",
         claim_text="We achieved net-zero emissions across all product lifecycles in 2025.",
@@ -222,7 +216,7 @@ def test_evaluation_unsubstantiated_achievement_without_proof() -> None:
 
 # 6. Target Language Cannot Prove Historical Achievement Realization
 def test_target_language_does_not_prove_achievement() -> None:
-    service = LLMService(settings=Settings(OPENAI_API_KEY=None))
+    service = LLMService(settings=Settings())
     claim = create_claim(
         "cl_ach_target_check",
         claim_text="We achieved 100% recycled cobalt in all batteries in 2025.",
@@ -241,174 +235,8 @@ def test_target_language_does_not_prove_achievement() -> None:
 
 
 # 7. Evidence ID Validation: Valid IDs Accepted, Fabricated IDs Rejected
-def test_validate_and_build_references_rejects_fabricated_ids() -> None:
-    claim = create_claim("cl_val")
-    ev1 = create_evidence("ev_real_1", claim.claim_id, "Real evidence text 1", EvidenceRelationship.SUPPORTING.value)
-    ev2 = create_evidence("ev_real_2", claim.claim_id, "Real evidence text 2", EvidenceRelationship.QUALIFYING.value)
-    ev_map = {"ev_real_1": ev1, "ev_real_2": ev2}
-
-    raw_ids = ["ev_real_1", "ev_fake_999", "ev_real_2", "ev_hallucinated"]
-    valid_refs, rejected_ids = LLMService.validate_and_build_references(raw_ids, ev_map)
-
-    assert len(valid_refs) == 2
-    assert [r.evidence_id for r in valid_refs] == ["ev_real_1", "ev_real_2"]
-    assert rejected_ids == ["ev_fake_999", "ev_hallucinated"]
-
-
-# 8. Live LLM Mode with Successful Structured Output
-def test_evaluate_claim_with_mock_llm_success() -> None:
-    claim = create_claim("cl_mock_llm")
-    ev = create_evidence(
-        "ev_123",
-        claim.claim_id,
-        "We have achieved 100% renewable electricity across all corporate facilities.",
-        relationship=EvidenceRelationship.SUPPORTING.value,
-    )
-
-    mock_llm_response = {
-        "choices": [
-            {
-                "message": {
-                    "content": json.dumps({
-                        "assessment": "supported",
-                        "confidence": "high",
-                        "reasoning": "The corporate filing confirms 100% renewable electricity in corporate facilities.",
-                        "caveats": [],
-                        "referenced_evidence_ids": ["ev_123"],
-                    })
-                }
-            }
-        ]
-    }
-
-    mock_client = MagicMock(spec=httpx.Client)
-    mock_post_resp = MagicMock()
-    mock_post_resp.json.return_value = mock_llm_response
-    mock_post_resp.raise_for_status.return_value = None
-    mock_client.post.return_value = mock_post_resp
-
-    service = LLMService(
-        settings=Settings(OPENAI_API_KEY="sk-test-fake-key", LLM_MODEL="gpt-4o"),
-        http_client=mock_client,
-    )
-
-    assert service.is_live_llm_available is True
-    assert service.active_provider_mode == "llm"
-
-    evaluation = service.evaluate_claim(claim, [ev])
-    assert evaluation.assessment == AssessmentCategory.SUPPORTED
-    assert evaluation.confidence == EvaluationConfidence.HIGH
-    assert evaluation.evaluation_mode == EvaluationMode.LLM
-    assert evaluation.model_name == "gpt-4o"
-    assert len(evaluation.referenced_evidence) == 1
-    assert evaluation.referenced_evidence[0].evidence_id == "ev_123"
-
-
-# 9. Unsupported Citations (All Fabricated IDs) Triggers Safe Fallback
-def test_llm_all_fabricated_ids_falls_back_to_rule_based() -> None:
-    claim = create_claim("cl_fab", claim_type=ClaimType.TARGET.value)
-    ev = create_evidence(
-        "ev_real",
-        claim.claim_id,
-        "The Company has committed to 100% renewable electricity by 2030.",
-        relationship=EvidenceRelationship.SUPPORTING.value,
-    )
-
-    # LLM claims supported but returns completely fake evidence IDs
-    mock_llm_response = {
-        "choices": [
-            {
-                "message": {
-                    "content": json.dumps({
-                        "assessment": "supported",
-                        "confidence": "high",
-                        "reasoning": "Claim is supported based on outside news.",
-                        "caveats": [],
-                        "referenced_evidence_ids": ["ev_completely_invented"],
-                    })
-                }
-            }
-        ]
-    }
-
-    mock_client = MagicMock(spec=httpx.Client)
-    mock_post_resp = MagicMock()
-    mock_post_resp.json.return_value = mock_llm_response
-    mock_post_resp.raise_for_status.return_value = None
-    mock_client.post.return_value = mock_post_resp
-
-    service = LLMService(
-        settings=Settings(OPENAI_API_KEY="sk-test-fake-key"),
-        http_client=mock_client,
-    )
-
-    evaluation = service.evaluate_claim(claim, [ev])
-    # Must reject fabricated ID and fall back safely to rule-based evaluation
-    assert evaluation.evaluation_mode == EvaluationMode.RULE_BASED
-    assert evaluation.referenced_evidence[0].evidence_id == "ev_real"
-
-
-# 10. Provider HTTP Error or Timeout Graceful Fallback
-def test_llm_provider_error_graceful_fallback() -> None:
-    claim = create_claim("cl_err")
-    ev = create_evidence(
-        "ev_real_err",
-        claim.claim_id,
-        "The Company commits to 100% renewable electricity by 2030.",
-        relationship=EvidenceRelationship.SUPPORTING.value,
-    )
-
-    mock_client = MagicMock(spec=httpx.Client)
-    mock_client.post.side_effect = httpx.ConnectTimeout("Connection to OpenAI timed out")
-
-    service = LLMService(
-        settings=Settings(OPENAI_API_KEY="sk-test-fake-key"),
-        http_client=mock_client,
-    )
-
-    evaluation = service.evaluate_claim(claim, [ev])
-    assert evaluation.evaluation_mode == EvaluationMode.RULE_BASED
-    assert "Switched to rule-based evaluation due to provider error" in evaluation.reasoning
-
-
-# 11. Malformed JSON from Provider Graceful Fallback
-def test_llm_malformed_json_graceful_fallback() -> None:
-    claim = create_claim("cl_malformed")
-    ev = create_evidence(
-        "ev_real_mal",
-        claim.claim_id,
-        "The Company commits to 100% renewable electricity by 2030.",
-        relationship=EvidenceRelationship.SUPPORTING.value,
-    )
-
-    mock_llm_response = {
-        "choices": [
-            {
-                "message": {
-                    "content": "This is not JSON text! Error 500."
-                }
-            }
-        ]
-    }
-
-    mock_client = MagicMock(spec=httpx.Client)
-    mock_post_resp = MagicMock()
-    mock_post_resp.json.return_value = mock_llm_response
-    mock_post_resp.raise_for_status.return_value = None
-    mock_client.post.return_value = mock_post_resp
-
-    service = LLMService(
-        settings=Settings(OPENAI_API_KEY="sk-test-fake-key"),
-        http_client=mock_client,
-    )
-
-    evaluation = service.evaluate_claim(claim, [ev])
-    assert evaluation.evaluation_mode == EvaluationMode.RULE_BASED
-
-
-# 12. In-Memory Evaluation Caching
 def test_evaluation_caching_and_clear_cache() -> None:
-    service = LLMService(settings=Settings(OPENAI_API_KEY=None))
+    service = LLMService(settings=Settings())
     claim = create_claim("cl_cache")
     ev = create_evidence("ev_c", claim.claim_id, "Support text", EvidenceRelationship.SUPPORTING.value)
     eval_res = service.evaluate_claim(claim, [ev])
@@ -470,7 +298,7 @@ def test_is_sustainability_claim_exclusion() -> None:
 
 # 14. Policy vs Performance Outcome Differentiation
 def test_policy_vs_performance_differentiation_reasoning() -> None:
-    service = LLMService(settings=Settings(OPENAI_API_KEY=None))
+    service = LLMService(settings=Settings())
     policy_claim = Claim(
         claim_id="cl_policy_1",
         company_ticker="AAPL",
@@ -504,14 +332,14 @@ def test_policy_vs_performance_differentiation_reasoning() -> None:
     # Must explicitly state policy commitment is affirmed
     assert "inclusion policy commitment is affirmed" in evaluation.reasoning
     # Must explicitly note that policy does not establish quantitative outcome metrics
-    assert "filing does not report quantitative performance or representation outcome metrics" in evaluation.reasoning
+    assert "document does not report quantitative performance or representation outcome metrics" in evaluation.reasoning
     # Caveat must be present
     assert any("lacks quantitative workforce representation" in c for c in evaluation.caveats)
 
 
 # 15. Summary Count Tracking with Excluded Claims
 def test_evaluation_summary_count_integrity() -> None:
-    service = LLMService(settings=Settings(OPENAI_API_KEY=None))
+    service = LLMService(settings=Settings())
     claim = create_claim("cl_sum")
     ev = create_evidence("ev_sum", claim.claim_id, "Support text", EvidenceRelationship.SUPPORTING.value)
     evaluation = service.evaluate_claim(claim, [ev])

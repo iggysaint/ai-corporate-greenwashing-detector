@@ -655,7 +655,7 @@ def test_single_newline_paragraph_segmentation() -> None:
     section_text = (
         "Item 1. Business\n"
         "Company Overview and product lines including phones and computers.\n"
-        "The Company is committed to inclusion and to providing an equal opportunity workplace free of discrimination.\n"
+        "Inclusion training and equal opportunity hiring targets are reviewed by an internal council every year.\n"
         "Available Information and SEC filings access instructions."
     )
 
@@ -687,6 +687,6 @@ def test_single_newline_paragraph_segmentation() -> None:
     assert len(evidence_list) >= 1
     top_ev = evidence_list[0]
     # The top evidence must be the inclusion paragraph, NOT the entire 4-line section
-    assert "inclusion" in top_ev.evidence_text
+    assert "inclusion" in top_ev.evidence_text.lower()
     assert "Company Overview and product lines" not in top_ev.evidence_text
 

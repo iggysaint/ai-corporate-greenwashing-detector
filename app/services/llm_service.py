@@ -1,8 +1,8 @@
-"""LLM-Assisted Evidence Evaluation & Consistency Verification Service.
+"""Evidence Evaluation & Consistency Verification Service.
 
 Responsible for evaluating extracted sustainability claims against retrieved SEC
-10-K evidence records. Supports both live LLM-powered evaluation (via OpenAI API)
-and a deterministic rule-based fallback mode for offline, testing, and CI/CD environments.
+10-K evidence records using a deterministic, rule-based engine. No paid or external
+AI service is used: every evaluation runs locally and is free and reproducible.
 
 All evaluations are objective, analytical research assessments grounded strictly in
 supplied filing disclosures. This service does NOT make legal accusations of fraud or
@@ -11,12 +11,9 @@ greenwashing.
 
 from datetime import datetime, timezone
 import hashlib
-import json
 import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
-
-import httpx
 
 from app.models.claim import Claim, ClaimCategoryGroup, ClaimType
 from app.models.company import Company
@@ -28,7 +25,6 @@ from app.models.evaluation import (
     EvaluationMode,
     EvaluationSummary,
     EvidenceReference,
-    LLMRawAssessment,
     SingleClaimEvaluationResponse,
 )
 from app.models.evidence import ClaimEvidenceResult, Evidence, EvidenceRelationship
@@ -37,39 +33,15 @@ from app.services.claims_service import ClaimsService, get_claims_service
 from app.services.document_service import DocumentService, get_document_service
 from app.services.evidence_service import EvidenceService, get_evidence_service
 from app.services.sec_service import SECService, get_sec_service, normalize_and_validate_ticker
+from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 from app.utils.exceptions import (
     ClaimNotFoundError,
     EvaluationNotFoundError,
     FilingNotFoundError,
-    LLMOutputValidationError,
-    LLMProviderError,
-    LLMServiceError,
 )
 
 logger = logging.getLogger(__name__)
-
-SYSTEM_EVALUATION_PROMPT = """You are a neutral analytical research assistant evaluating corporate sustainability claims against SEC 10-K filing disclosures.
-
-Rules:
-1. Base your assessment ONLY on the supplied claim and the provided evidence passages. Do NOT use outside knowledge, news, or assumptions not found in the evidence.
-2. Select exactly ONE assessment category from:
-   - "supported": The claim's commitments or achievements are directly corroborated by affirmative disclosures without unresolved material caveats.
-   - "partially_supported": Disclosures corroborate parts of the claim, but highlight material caveats, limitations, exclusions, or interim milestones.
-   - "inconsistent": Disclosed SEC metrics, timelines, or factual statements contradict the claim.
-   - "unsubstantiated": Relevant disclosure context exists in the filing, but provides inadequate substantiation, metrics, or verification for the affirmative assertions in the claim.
-   - "insufficient_evidence": No relevant evidence passages exist in the filing for the claim.
-3. Distinguish forward-looking commitments from achieved outcomes: a company's general sustainability goal or target does NOT prove that a specific historical milestone was achieved.
-4. Reference ONLY evidence_ids provided in the supplied evidence list. Do NOT invent evidence IDs, numbers, or quotes.
-5. Do NOT make accusations of fraud, illegal conduct, or "greenwashing". Maintain an objective, balanced, and evidence-grounded research tone.
-6. Provide your output strictly as a JSON object with this structure:
-{
-  "assessment": "supported" | "partially_supported" | "inconsistent" | "unsubstantiated" | "insufficient_evidence",
-  "confidence": "high" | "medium" | "low",
-  "reasoning": "Clear, objective explanation referencing the evidence",
-  "caveats": ["specific limitation or qualification 1", "specific limitation or qualification 2"],
-  "referenced_evidence_ids": ["ev_id_1", "ev_id_2"]
-}"""
 
 
 # Patterns indicating non-sustainability claims (ordinary legal proceedings, dividends, accounting)
@@ -102,7 +74,7 @@ NON_SUSTAINABILITY_PATTERNS: List[Tuple[re.Pattern, str]] = [
 
 
 class LLMService:
-    """Service for evaluating claim-evidence consistency using LLM or rule-based fallback."""
+    """Service for evaluating claim-evidence consistency with the deterministic rule-based engine."""
 
     def __init__(
         self,
@@ -111,7 +83,6 @@ class LLMService:
         doc_service: Optional[DocumentService] = None,
         claims_service: Optional[ClaimsService] = None,
         evidence_service: Optional[EvidenceService] = None,
-        http_client: Optional[httpx.Client] = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.sec_service = sec_service or get_sec_service()
@@ -119,19 +90,11 @@ class LLMService:
         self.claims_service = claims_service or get_claims_service()
         self.evidence_service = evidence_service or get_evidence_service()
 
-        self._custom_client = http_client is not None
-        self._client = http_client or httpx.Client(
-            timeout=httpx.Timeout(self.settings.LLM_TIMEOUT, connect=10.0),
-            headers={"Content-Type": "application/json"},
-        )
-
         # In-memory evaluation cache keyed by filing accession number: accession -> (summary, evaluations)
-        self._evaluation_cache: Dict[str, Tuple[EvaluationSummary, List[ClaimEvaluation]]] = {}
+        self._evaluation_cache: Dict[str, Tuple[EvaluationSummary, List[ClaimEvaluation]]] = BoundedCache(32)
 
     def close(self) -> None:
-        """Close the HTTP client if owned by this instance."""
-        if not self._custom_client and self._client:
-            self._client.close()
+        """No-op: kept for context-manager compatibility (this service holds no network client)."""
 
     def __enter__(self) -> "LLMService":
         return self
@@ -144,14 +107,9 @@ class LLMService:
         self._evaluation_cache.clear()
 
     @property
-    def is_live_llm_available(self) -> bool:
-        """Return True if a valid live LLM API key is configured."""
-        return bool(self.settings.OPENAI_API_KEY and self.settings.OPENAI_API_KEY.strip())
-
-    @property
     def active_provider_mode(self) -> str:
-        """Return the current active provider mode ('llm' or 'rule_based')."""
-        return EvaluationMode.LLM.value if self.is_live_llm_available else EvaluationMode.RULE_BASED.value
+        """Return the active provider mode. Always 'rule_based': no paid AI provider is used."""
+        return EvaluationMode.RULE_BASED.value
 
     @staticmethod
     def is_sustainability_claim(claim: Claim) -> Tuple[bool, Optional[str]]:
@@ -188,38 +146,6 @@ class LLMService:
         digest = hashlib.sha256(f"{claim_id}_{mode}".encode("utf-8")).hexdigest()[:12]
         return f"eval_{digest}"
 
-    @staticmethod
-    def validate_and_build_references(
-        raw_ids: List[str],
-        evidence_map: Dict[str, Evidence],
-    ) -> Tuple[List[EvidenceReference], List[str]]:
-        """Validate referenced evidence IDs against supplied evidence and build citations.
-
-        Returns:
-            Tuple of (valid_references, rejected_fabricated_ids).
-        """
-        valid_refs: List[EvidenceReference] = []
-        rejected_ids: List[str] = []
-
-        for ev_id in raw_ids:
-            clean_id = ev_id.strip()
-            if clean_id in evidence_map:
-                ev = evidence_map[clean_id]
-                valid_refs.append(
-                    EvidenceReference(
-                        evidence_id=ev.evidence_id,
-                        section_id=ev.section_id,
-                        relevance_score=ev.relevance_score,
-                        relationship=ev.relationship,
-                        quote=ev.evidence_text[:300],
-                    )
-                )
-            else:
-                logger.warning("Rejecting fabricated or unsupplied evidence ID from LLM: %s", clean_id)
-                rejected_ids.append(clean_id)
-
-        return valid_refs, rejected_ids
-
     # ─────────────────────────────────────────────────────────
     # Deterministic Rule-Based Fallback Synthesizer
     # ─────────────────────────────────────────────────────────
@@ -252,13 +178,14 @@ class LLMService:
                 claim_type=claim.claim_type,
                 category=claim.category,
                 category_group=claim.category_group,
+                claim_section_id=claim.section_id,
                 assessment=AssessmentCategory.INSUFFICIENT_EVIDENCE,
                 confidence=EvaluationConfidence.HIGH,
                 reasoning=(
-                    "[Rule-Based Evaluation] No relevant evidence passages were identified in the filing "
+                    "[Rule-Based Evaluation] No relevant evidence passages were identified in the document "
                     "to substantiate or evaluate this claim."
                 ),
-                caveats=["No matching disclosures found in filing."],
+                caveats=["No matching passage found in the document."],
                 referenced_evidence=[],
                 evaluation_mode=EvaluationMode.RULE_BASED,
                 model_name=None,
@@ -275,7 +202,7 @@ class LLMService:
                 section_id=top_contra.section_id,
                 relevance_score=top_contra.relevance_score,
                 relationship=top_contra.relationship,
-                quote=top_contra.evidence_text[:300],
+                quote=top_contra.evidence_text[:500],
             )
             return ClaimEvaluation(
                 evaluation_id=eval_id,
@@ -286,13 +213,14 @@ class LLMService:
                 claim_type=claim.claim_type,
                 category=claim.category,
                 category_group=claim.category_group,
+                claim_section_id=claim.section_id,
                 assessment=AssessmentCategory.INCONSISTENT,
                 confidence=EvaluationConfidence.HIGH,
                 reasoning=(
-                    f"[Rule-Based Evaluation] SEC filing disclosures report conflicting data regarding this claim "
+                    f"[Rule-Based Evaluation] The document reports conflicting data regarding this claim "
                     f"in section {top_contra.section_title}. The disclosed figures or statements indicate a material divergence."
                 ),
-                caveats=["Conflicting disclosure identified in filing."],
+                caveats=["Conflicting disclosure identified in the document."],
                 referenced_evidence=[ref],
                 evaluation_mode=EvaluationMode.RULE_BASED,
                 model_name=None,
@@ -314,7 +242,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in supporting_items[:2]
                 ]
@@ -330,13 +258,14 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.PARTIALLY_SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
-                            f"[Rule-Based Evaluation] Disclosed SEC data corroborates the reported {cat_str} achievement "
+                            f"[Rule-Based Evaluation] The document corroborates the reported {cat_str} achievement "
                             f"in {top_sup.section_title}, but accompanying disclosures specify operational qualifications, scope limitations, or caveats."
                         ),
-                        caveats=[f"Filing specifies scope qualification: {caveat_text}"],
+                        caveats=[f"Document specifies scope qualification: {caveat_text}"],
                         referenced_evidence=refs,
                         evaluation_mode=EvaluationMode.RULE_BASED,
                         model_name=None,
@@ -351,6 +280,7 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.SUPPORTED,
                         confidence=EvaluationConfidence.HIGH if top_sup.relevance_score >= 0.50 else EvaluationConfidence.MEDIUM,
                         reasoning=(
@@ -371,7 +301,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in (contextual_items or qualifying_items)[:1]
                 ]
@@ -384,14 +314,15 @@ class LLMService:
                     claim_type=claim.claim_type,
                     category=claim.category,
                     category_group=claim.category_group,
+                    claim_section_id=claim.section_id,
                     assessment=AssessmentCategory.UNSUBSTANTIATED,
                     confidence=EvaluationConfidence.HIGH,
                     reasoning=(
-                        f"[Rule-Based Evaluation] While the filing addresses {cat_str} in related contexts, "
+                        f"[Rule-Based Evaluation] While the document addresses {cat_str} in related contexts, "
                         f"it provides no verifiable performance metrics or completed milestones substantiating "
                         f"that this specific achievement was realized."
                     ),
-                    caveats=[f"Filing lacks measurable achievement or progress metrics for {cat_str}."],
+                    caveats=[f"The document lacks measurable achievement or progress metrics for {cat_str}."],
                     referenced_evidence=refs,
                     evaluation_mode=EvaluationMode.RULE_BASED,
                     model_name=None,
@@ -407,7 +338,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in supporting_items[:2]
                 ]
@@ -423,6 +354,7 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.PARTIALLY_SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
@@ -444,11 +376,12 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
                             f"[Rule-Based Evaluation] The forward-looking {cat_str} commitment is formally acknowledged "
-                            f"and affirmed in the company's regulatory filing disclosures in {top_sup.section_title}."
+                            f"and affirmed in the company's disclosures in {top_sup.section_title}."
                         ),
                         caveats=[],
                         referenced_evidence=refs,
@@ -462,7 +395,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in (contextual_items or qualifying_items)[:1]
                 ]
@@ -475,13 +408,14 @@ class LLMService:
                     claim_type=claim.claim_type,
                     category=claim.category,
                     category_group=claim.category_group,
+                    claim_section_id=claim.section_id,
                     assessment=AssessmentCategory.UNSUBSTANTIATED,
                     confidence=EvaluationConfidence.MEDIUM,
                     reasoning=(
-                        f"[Rule-Based Evaluation] The claim states a forward-looking {cat_str} commitment, but the filing disclosures "
+                        f"[Rule-Based Evaluation] The claim states a forward-looking {cat_str} commitment, but the document's disclosures "
                         f"provide no formal target milestones, implementation details, or roadmaps."
                     ),
-                    caveats=[f"Filing contains no formal commitment or milestone targets for {cat_str}."],
+                    caveats=[f"The document contains no formal commitment or milestone targets for {cat_str}."],
                     referenced_evidence=refs,
                     evaluation_mode=EvaluationMode.RULE_BASED,
                     model_name=None,
@@ -497,7 +431,7 @@ class LLMService:
                         section_id=e.section_id,
                         relevance_score=e.relevance_score,
                         relationship=e.relationship,
-                        quote=e.evidence_text[:300],
+                        quote=e.evidence_text[:500],
                     )
                     for e in supporting_items[:2]
                 ]
@@ -512,11 +446,12 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.PARTIALLY_SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
                             f"[Rule-Based Evaluation] The company's {cat_str} policy framework is active in {top_sup.section_title}, "
-                            f"but filing disclosures cite compliance exceptions, operational violations, or enforcement challenges."
+                            f"but disclosures cite compliance exceptions, operational violations, or enforcement challenges."
                         ),
                         caveats=[
                             f"Filing notes policy compliance challenges: {caveat_text}",
@@ -536,15 +471,16 @@ class LLMService:
                         claim_type=claim.claim_type,
                         category=claim.category,
                         category_group=claim.category_group,
+                        claim_section_id=claim.section_id,
                         assessment=AssessmentCategory.SUPPORTED,
                         confidence=EvaluationConfidence.MEDIUM,
                         reasoning=(
                             f"[Rule-Based Evaluation] The company's {cat_str} policy commitment is affirmed "
                             f"by formal disclosures in {top_sup.section_title}. Note that while this verifies the existence "
-                            f"of the corporate policy, the filing does not report quantitative performance or representation outcome metrics."
+                            f"of the corporate policy, the document does not report quantitative performance or representation outcome metrics."
                         ),
                         caveats=[
-                            "Documented policy confirms corporate commitment, but filing lacks quantitative workforce representation or performance outcome data."
+                            "Documented policy confirms corporate commitment, but the document lacks quantitative workforce representation or performance outcome data."
                         ],
                         referenced_evidence=refs,
                         evaluation_mode=EvaluationMode.RULE_BASED,
@@ -560,12 +496,13 @@ class LLMService:
                     claim_type=claim.claim_type,
                     category=claim.category,
                     category_group=claim.category_group,
+                    claim_section_id=claim.section_id,
                     assessment=AssessmentCategory.UNSUBSTANTIATED,
                     confidence=EvaluationConfidence.MEDIUM,
                     reasoning=(
                         f"[Rule-Based Evaluation] Filing lacks documentation or verification of the claimed {cat_str} policy standard."
                     ),
-                    caveats=[f"Policy standard for {cat_str} not documented in filing."],
+                    caveats=[f"Policy standard for {cat_str} not documented in the document."],
                     referenced_evidence=[],
                     evaluation_mode=EvaluationMode.RULE_BASED,
                     model_name=None,
@@ -580,7 +517,7 @@ class LLMService:
                     section_id=top_sup.section_id,
                     relevance_score=top_sup.relevance_score,
                     relationship=top_sup.relationship,
-                    quote=top_sup.evidence_text[:300],
+                    quote=top_sup.evidence_text[:500],
                 )
             ]
             return ClaimEvaluation(
@@ -592,6 +529,7 @@ class LLMService:
                 claim_type=claim.claim_type,
                 category=claim.category,
                 category_group=claim.category_group,
+                claim_section_id=claim.section_id,
                 assessment=AssessmentCategory.SUPPORTED,
                 confidence=EvaluationConfidence.LOW,
                 reasoning=f"[Rule-Based Evaluation] General sustainability assertion regarding {cat_str} supported by affirmative context in {top_sup.section_title}.",
@@ -610,6 +548,7 @@ class LLMService:
             claim_type=claim.claim_type,
             category=claim.category,
             category_group=claim.category_group,
+            claim_section_id=claim.section_id,
             assessment=AssessmentCategory.UNSUBSTANTIATED,
             confidence=EvaluationConfidence.LOW,
             reasoning=f"[Rule-Based Evaluation] Contextual disclosures exist regarding {cat_str} but do not substantiate the claim.",
@@ -620,126 +559,6 @@ class LLMService:
         )
 
     # ─────────────────────────────────────────────────────────
-    # Live LLM Evaluation Engine
-    # ─────────────────────────────────────────────────────────
-
-    def evaluate_claim_with_llm(
-        self,
-        claim: Claim,
-        evidence_list: List[Evidence],
-    ) -> ClaimEvaluation:
-        """Evaluate a claim against its evidence using OpenAI or compatible API.
-
-        Strictly enforces:
-        - Structured JSON schema validation
-        - Verification that referenced evidence IDs match supplied evidence
-        - Rejection of fabricated IDs or unsupported quotations
-        - Safe fallback to rule-based evaluation if LLM fails or produces malformed output
-        """
-        # If no evidence exists, do not waste LLM call -> immediately return INSUFFICIENT_EVIDENCE
-        if not evidence_list:
-            return self.evaluate_claim_rule_based(claim, evidence_list)
-
-        evidence_map = {e.evidence_id: e for e in evidence_list}
-
-        # Build payload with strict evidence catalog
-        evidence_payload = [
-            {
-                "evidence_id": e.evidence_id,
-                "section": e.section_title,
-                "relationship": e.relationship,
-                "text": e.evidence_text,
-            }
-            for e in evidence_list[:8]  # cap at top 8 to stay well within token bounds
-        ]
-
-        user_content = json.dumps(
-            {
-                "claim": {
-                    "claim_id": claim.claim_id,
-                    "claim_text": claim.claim_text,
-                    "claim_type": claim.claim_type,
-                    "category": claim.category,
-                    "metric": claim.metric,
-                    "target_value": claim.target_value,
-                    "target_year": claim.target_year,
-                },
-                "available_evidence": evidence_payload,
-            },
-            indent=2,
-        )
-
-        api_url = "https://api.openai.com/v1/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {self.settings.OPENAI_API_KEY}",
-            "Content-Type": "application/json",
-        }
-        body = {
-            "model": self.settings.LLM_MODEL,
-            "messages": [
-                {"role": "system", "content": SYSTEM_EVALUATION_PROMPT},
-                {"role": "user", "content": user_content},
-            ],
-            "response_format": {"type": "json_object"},
-            "temperature": self.settings.LLM_TEMPERATURE,
-        }
-
-        try:
-            logger.info("Calling LLM provider (%s) for claim: %s", self.settings.LLM_MODEL, claim.claim_id)
-            response = self._client.post(api_url, headers=headers, json=body)
-            response.raise_for_status()
-            data = response.json()
-
-            raw_choice = data["choices"][0]["message"]["content"]
-            parsed_json = json.loads(raw_choice)
-            raw_eval = LLMRawAssessment.model_validate(parsed_json)
-
-            # Validate referenced IDs against supplied evidence
-            valid_refs, rejected_ids = self.validate_and_build_references(
-                raw_eval.referenced_evidence_ids,
-                evidence_map,
-            )
-
-            # Guard: If model returned 'supported' or 'inconsistent' but fabricated all citations
-            if raw_eval.assessment in (AssessmentCategory.SUPPORTED, AssessmentCategory.INCONSISTENT):
-                if not valid_refs:
-                    logger.warning(
-                        "LLM claimed %s but provided 0 valid evidence IDs (rejected: %s). Falling back to rule-based.",
-                        raw_eval.assessment,
-                        rejected_ids,
-                    )
-                    return self.evaluate_claim_rule_based(claim, evidence_list)
-
-            eval_id = self.generate_evaluation_id(claim.claim_id, EvaluationMode.LLM.value)
-            return ClaimEvaluation(
-                evaluation_id=eval_id,
-                claim_id=claim.claim_id,
-                company_ticker=claim.company_ticker,
-                company_name=claim.company_name,
-                claim_text=claim.claim_text,
-                claim_type=claim.claim_type,
-                category=claim.category,
-                category_group=claim.category_group,
-                assessment=raw_eval.assessment,
-                confidence=raw_eval.confidence,
-                reasoning=raw_eval.reasoning,
-                caveats=raw_eval.caveats,
-                referenced_evidence=valid_refs,
-                evaluation_mode=EvaluationMode.LLM,
-                model_name=self.settings.LLM_MODEL,
-            )
-
-        except Exception as err:
-            logger.error("LLM evaluation failed for claim %s: %s. Falling back to rule-based evaluation.", claim.claim_id, err)
-            fallback = self.evaluate_claim_rule_based(claim, evidence_list)
-            # Annotate reasoning that fallback was triggered due to provider failure
-            return fallback.model_copy(
-                update={
-                    "reasoning": f"{fallback.reasoning} (Note: Switched to rule-based evaluation due to provider error: {err})"
-                }
-            )
-
-    # ─────────────────────────────────────────────────────────
     # Public Evaluation Dispatchers
     # ─────────────────────────────────────────────────────────
 
@@ -748,9 +567,7 @@ class LLMService:
         claim: Claim,
         evidence_list: List[Evidence],
     ) -> ClaimEvaluation:
-        """Evaluate a single claim using active provider mode (LLM or rule-based fallback)."""
-        if self.is_live_llm_available:
-            return self.evaluate_claim_with_llm(claim, evidence_list)
+        """Evaluate a single claim with the deterministic rule-based engine."""
         return self.evaluate_claim_rule_based(claim, evidence_list)
 
     def evaluate_claim_evidence_result(
@@ -798,7 +615,7 @@ class LLMService:
                 summary=summary,
                 evaluations=cached_evals,
                 provider_mode=self.active_provider_mode,
-                model_name=self.settings.LLM_MODEL if self.is_live_llm_available else None,
+                model_name=None,
             )
 
         # 3. Retrieve evidence results
@@ -847,7 +664,7 @@ class LLMService:
             summary=summary,
             evaluations=evaluations,
             provider_mode=self.active_provider_mode,
-            model_name=self.settings.LLM_MODEL if self.is_live_llm_available else None,
+            model_name=None,
         )
 
     def get_single_claim_evaluation(
