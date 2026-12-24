@@ -6,7 +6,7 @@ import { VERDICT, VERDICTS } from "@/lib/format";
 export const metadata: Metadata = { title: "How the score works" };
 
 /*
- * Plain-language version of docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md (methodology 1.5.0). Change both together.
+ * Plain-language version of docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md (methodology 1.6.0). Change both together.
  */
 
 const BAND: Record<AssessmentCategory, [string, string]> = {
@@ -103,7 +103,7 @@ export default function MethodologyPage() {
       <h1 className="text-3xl font-bold sm:text-4xl">How the score works</h1>
       <p className="mt-4 max-w-[62ch] text-lg">
         Substantia follows fixed, published rules. The same document always gives the same score, and every result shows the claims, passages and
-        weights behind it. This page describes method version 1.5.0.
+        weights behind it. This page describes method version 1.6.0.
       </p>
       <div className="mt-12 grid gap-12 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <nav aria-label="On this page">
@@ -145,8 +145,8 @@ export default function MethodologyPage() {
             </p>
             <p>
               Disclaimers and forecasts about the world count as neither, even when they use the same words as a promise. &ldquo;The world is not
-              yet on a path to net zero by 2050&rdquo; commits the company to nothing. Goals set by governments, regulators and treaties
-              aren&apos;t the company&apos;s claims.
+              yet on a path to net zero by 2050&rdquo; commits the company to nothing. Goals and rules set by governments, regulators and
+              treaties aren&apos;t the company&apos;s claims.
             </p>
             <p>
               A dated target, such as net zero by 2040, counts as backed when the report confirms the same target elsewhere. That shows the target

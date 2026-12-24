@@ -26,7 +26,7 @@ _INDEX_CODE = re.compile(r"\b(?:GRI\s+\d+|SASB\s+[A-Z]|\d{1,3}-\d{1,2}(?=\s+[A-Z
 # about the company, yet it mentions a "code of ethics".
 AUDITOR_WORDING = re.compile(
     r"\bcode\s+of\s+ethics\s+for\s+professional\s+accountants\b|\bethics\s+standards\s+board\s+for\s+accountants\b|"
-    r"\bother\s+ethical\s+responsibilities\b|\bwe\s+are\s+independent\s+of\s+the\b", re.I
+    r"\bother\s+ethical\s+responsibilities\b|\bwe\s+have\s+audited\b|\bwe\s+are\s+independent\s+of\s+the\b", re.I
 )
 # Descriptions of a director's career
 BIOGRAPHY = re.compile(
@@ -47,6 +47,22 @@ _WORLD = (
     r"total\s+(?:energy|renewable\s+energy|renewables)|energy\s+(?:demand|use\s+in\s+developed))"
 )
 _FORECAST = r"(?:is|are)\s+(?:expected|projected|forecast|anticipated)\s+to\s+(?:be|increase|grow|rise|reach|exceed|decline|fall|account)"
+# Governments, regulators and treaties acting on their own. "We", "our" or a penalty makes it about the company: a fine
+# is a caveat the reader should see. A country name counts only where it can't be the end of a company's name ("MTN Ghana").
+_ABOUT_COMPANY = r"\b(?:we|our|violat\w+|fine[sd]?|penalt\w+|sued|lawsuit|notice\s+of|settle\w*)\b"
+_PUBLIC_BODY = (
+    r"(?:\b(?:(?:federal|national|state|local|canadian|chinese|indian|british|ghanaian)\s+governments?|governments?|european\s+(?:union|commission|parliament)|"
+    r"eu(?:\s+commission|\s+parliament)?|epa|environmental\s+protection\s+agency|nuclear\s+regulatory\s+commission|nrc|congress|parliament|"
+    r"regulators|(?:presidential|biden|trump)\s+administration|(?:participating|member|many)\s+(?:countries|states)|state\s+of\s+(?:new\s+|north\s+|south\s+)?\w+|"
+    r"bank\s+of\s+ghana|ministry\s+of\s+\w+)|"
+    r"(?:^|[,;]\s*|\b(?:in|and|while|when|that)\s+)(?:china|canada|brazil|india|japan|mexico|indonesia|australia|germany|france|california|ghana|nigeria|"
+    r"south\s+africa|the\s+united\s+(?:states|kingdom)|the\s+u\.?[sk]\.?))"
+)
+_PUBLIC_ACT = (
+    r"\s+(?:(?:has|have|had|will|would|is|are|also|recently|previously|now|currently)\s+){0,3}"
+    r"(?:sets?|announced|introduced|adopted|enacted|passed|regulates?|requires?|mandates?|proposed|finali[sz]ed|issued|rolled\s+out|"
+    r"(?:re)?committed|(?:aims?|intends?|plans?)\s+to|directed|end|responsible\s+for)\b"
+)
 DISCLAIMER = re.compile(
     r"\bactual\s+(?:future\s+)?(?:results|outcomes|performance)\b[^.]*?\b(?:differ|vary|depend)|\bactual\s+future\s+results\b|"
     # "future plans to reduce emissions ... are dependent on future market factors"
@@ -64,7 +80,12 @@ DISCLAIMER = re.compile(
     # goals set by governments, regulators and treaties
     r"\b(?:legislation|regulations?|laws|directives?)\s+that\s+(?:aims?|seeks?|intends?)\s+to\b|"
     r"^\W*(?:(?:accordingly|additionally|further(?:more)?|in\s+addition),?\s+)?(?:the\s+)?(?:parties\s+to\s+the\s+paris|paris\s+agreement\b|agreement\s+reached\s+in\s+paris|"
-    r"(?:u\.?s\.?\s+)?epa\b|eu\s+ets\b|white\s+house\b)", re.I
+    r"eu\s+ets\b|white\s+house\b)|"
+    rf"^(?!.*{_ABOUT_COMPANY})(?:\W*(?:the\s+)?(?:u\.?s\.?\s+)?epa\b|.*(?:{_PUBLIC_BODY}{_PUBLIC_ACT}|"
+    # what a law or an emissions standard says
+    r"\bact,\s+(?:which|that)\s+(?:requires?|regulates?|mandates?|sets?)\b|\bemissions?\s+(?:limits|standards)(?:,[^,]*,)?\s+(?:are|were)\b|"
+    r"\b(?:federal|state|environmental|chemical)\s+(?:[a-z]+\s+){0,3}(?:laws|regulations|restrictions)\b.{0,50}\b(?:have\s+affected|continue\s+to)\b|"
+    r"\bnational\s+targets\s+for\b|\b(?:un|united\s+nations)\b[^.]*\bsets\b[^.]*\bgoals\b))", re.I
 )
 
 # The file name and time a print shop leaves at the edge of a page: "ANNUAL REPORT 2024.indd 28 06/02/2025 4:13 PM"
@@ -205,6 +226,12 @@ def trim_to_terms(passage: str, terms: List[str]) -> str:
     return " ".join(sentences[relevant[0]:relevant[-1] + 1]) if relevant else passage
 
 
+@lru_cache(maxsize=8192)
+def is_disclaimer(sentence: str) -> bool:
+    """Whether a sentence is a disclaimer, a forecast or about someone else's goals. Asked again for every claim."""
+    return bool(DISCLAIMER.search(sentence))
+
+
 def evidence_passages(paragraph: str, claim_text: str) -> List[str]:
     """Cut a paragraph into short passages, leaving out the claim itself.
 
@@ -214,7 +241,7 @@ def evidence_passages(paragraph: str, claim_text: str) -> List[str]:
     passages: List[str] = []
     current: List[str] = []
     for sentence in split_sentences(paragraph):
-        if is_same_statement(sentence, claim_text) or DISCLAIMER.search(sentence):
+        if is_same_statement(sentence, claim_text) or is_disclaimer(sentence):
             if current:
                 passages.append(" ".join(current))
             current = []
