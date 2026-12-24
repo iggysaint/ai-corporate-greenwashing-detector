@@ -331,3 +331,35 @@ def test_url_builders() -> None:
         accession_number="0000320193-25-000079",
     )
     assert index_url == "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+
+
+def _exxon(new_forms):
+    block = lambda form, accession: {
+        "form": [form], "filingDate": ["2026-02-18"], "reportDate": ["2025-12-31"],
+        "accessionNumber": [accession], "primaryDocument": ["xom.htm"],
+    }
+    pages = {
+        "company_tickers.json": {"0": {"cik_str": 2115436, "ticker": "XOM", "title": "ExxonMobil Holdings Corp"}},
+        "CIK0002115436.json": {"name": "ExxonMobil Holdings Corp", "filings": {"recent": block(new_forms, "0002115436-27-000001")}},
+        "CIK0000034088.json": {"name": "EXXON MOBIL CORP", "filings": {"recent": block("10-K", "0000034088-26-000045")}},
+    }
+    return SECService(client=create_mock_transport(
+        lambda request: next((httpx.Response(200, json=v) for k, v in pages.items() if k in str(request.url)), httpx.Response(404))
+    ))
+
+
+def test_a_new_holding_company_uses_the_old_companys_annual_report() -> None:
+    result = _exxon("8-K").get_latest_annual_filing("XOM")
+    assert result.company.company_name == "ExxonMobil Holdings Corp"
+    assert result.filing.predecessor_name == "EXXON MOBIL CORP"
+    assert result.filing.filing_url == "https://www.sec.gov/Archives/edgar/data/34088/000003408826000045/xom.htm"
+
+
+def test_a_holding_companys_own_annual_report_comes_first() -> None:
+    filing = _exxon("10-K").get_latest_annual_filing("XOM").filing
+    assert (filing.accession_number, filing.predecessor_cik) == ("0002115436-27-000001", None)
+
+
+def test_share_classes_can_be_written_with_a_dot() -> None:
+    client = create_mock_transport(lambda request: httpx.Response(200, json={"0": {"cik_str": 1067983, "ticker": "BRK-B", "title": "BERKSHIRE"}}))
+    assert SECService(client=client).resolve_ticker_to_cik("BRK.B") == ("0001067983", "BERKSHIRE")

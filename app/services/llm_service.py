@@ -677,6 +677,8 @@ class LLMService:
             return CompanyEvaluationResponse(
                 company=company,
                 filing_accession_number=selected_filing.accession_number,
+                predecessor_cik=selected_filing.predecessor_cik,
+                predecessor_name=selected_filing.predecessor_name,
                 form_type=selected_filing.form_type,
                 filing_date=selected_filing.filing_date,
                 report_date=selected_filing.report_date,
@@ -726,6 +728,8 @@ class LLMService:
         return CompanyEvaluationResponse(
             company=company,
             filing_accession_number=selected_filing.accession_number,
+            predecessor_cik=selected_filing.predecessor_cik,
+            predecessor_name=selected_filing.predecessor_name,
             form_type=selected_filing.form_type,
             filing_date=selected_filing.filing_date,
             report_date=selected_filing.report_date,

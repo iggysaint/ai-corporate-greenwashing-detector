@@ -717,10 +717,10 @@ class ScoringService:
         )
         breakdown.source = AssessedSource(
             document_id=resp.filing_accession_number,
-            title=f"{company.company_name} Form {resp.form_type}",
+            title=f"{resp.predecessor_name or company.company_name} Form {resp.form_type}",
             source_type=DocumentSourceType.SEC_10K,
             origin=SourceOrigin.SEC_EDGAR,
-            url=SECService.build_filing_index_url(company.cik, resp.filing_accession_number)
+            url=SECService.build_filing_index_url(resp.predecessor_cik or company.cik, resp.filing_accession_number)
             if company.cik.isdigit() else None,
             reporting_period=period,
             published=resp.filing_date,

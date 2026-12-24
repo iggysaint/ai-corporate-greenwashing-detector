@@ -127,6 +127,8 @@ class CompanyEvaluationResponse(BaseModel):
 
     company: Company = Field(..., description="Company identification metadata")
     filing_accession_number: str = Field(..., description="SEC EDGAR filing accession number")
+    predecessor_cik: Optional[str] = Field(None, description="CIK of the earlier registrant that filed it, if any")
+    predecessor_name: Optional[str] = Field(None, description="Name of that earlier registrant")
     form_type: str = Field(..., description="Filing type (e.g. 10-K)")
     filing_date: str = Field(..., description="Filing date (YYYY-MM-DD)")
     report_date: Optional[str] = Field(None, description="Fiscal period end date (YYYY-MM-DD) if known")
