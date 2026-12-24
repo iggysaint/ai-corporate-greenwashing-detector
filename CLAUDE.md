@@ -55,7 +55,7 @@ Run locally, each in its own terminal from the repository root:
   - Titles, tables of contents, flattened tables, career histories and the auditor's own statement are neither claims nor evidence.
   - Document identity includes the source URL. Results from user-submitted links are never shared through the cache or history.
   - Split text with `app/utils/text.py`. GSE PDFs become one section per page (`page_12`), so evidence cites pages.
-- **Method 1.2.0:** `docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md`. Any rule change needs a version bump, a "Changes in" entry there, and
+- **Method 1.3.0:** `docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md`. Any rule change needs a version bump, a "Changes in" entry there, and
   matching text in `frontend/src/app/methodology/page.tsx`. No overall score below 3 checkable claims or 50% evidence coverage.
   Confidence never exceeds medium.
 - **State** is in memory in one process: run one worker.
@@ -71,16 +71,14 @@ See `frontend/README.md` for pages and design rules, and `frontend/AGENTS.md` be
 
 ## Open items
 
-- Scores from versions before method 1.2.0 are not comparable.
+- Scores from versions before method 1.3.0 are not comparable.
 - Accuracy has not been measured against human reviewers.
-- `app/services/gse_reports.py` has checked reports for 26 of 29 Ghana companies. Missing: ALW, CPC and GCB. `gse.com.gh`,
+- `app/services/gse_reports.py` has checked reports for 27 of 29 Ghana companies. Missing: ALW and GCB (MarketScreener refuses the app and AfricanFinancials uses a captcha). `gse.com.gh`,
   `unileverghana.com` and `gcbbank.com.gh` refuse the app; don't disguise it to get round that. Access Bank's own site sends an incomplete
   certificate chain; never turn off certificate checks.
 - UNIL and ACCESS are scans: `scan_text` entries read once by `scripts/read_scan.py` into `app/scans/`, used only when the download's SHA-256
   matches, and labelled in the app (`scanned`). Compare every quoted figure with the page images before adding another, and again after
   any rule change that alters what is quoted from them.
-- Known rule gaps: "plastic waste" isn't a recognised topic (Unilever's tonnage is missed), and an IMF "staff-level agreement" in Access Bank's
-  notes is taken for a claim about staff. Fixing either changes the method for every company and needs a version bump.
 
 ## How to work
 

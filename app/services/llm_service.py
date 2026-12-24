@@ -86,6 +86,9 @@ NON_SUSTAINABILITY_PATTERNS: List[Tuple[re.Pattern, str]] = [
     (
         re.compile(
             r"\b(?:operating\s+(?:income|expenses?)|staff\s+costs?|interest\s+(?:earned|income)|(?:as\s+a|to|the)\s+going\s+concern|ifrs\s+\d+|"
+            r"(?:personnel|staff|employee)\s+expenses?|termination\s+benefits|staff[-\s]level\s+agreement|global\s+electricity\s+(?:production|generation)|"
+            r"(?:reduction|increase|drop|decline)\s+(?:of|in)\s+(?:crops?|yields?|output)|"
+            r"customer\s+credit\s+risk|(?:sustainability|sustainable)(?:\s+and\s+\w+)?\s+of\s+(?:the\s+|our\s+|its\s+)?(?:product|growth|earnings|profit|debt|revenue)|"
             r"debt\s+sustainability|value\s+added\s+by|(?:gold|leach)\s+recovery|by\s+20[2-5]\d\s+scenario|/bbl|\b(?:iea|nze)\b|oil\s+demand|\bfvoci\b|segment\s+(?:analysis|reporting)|capital\s+adequacy|"
             r"entitled\s+to\s+purchase\s+shares|minimum\s+of\s+\w+\s+years\s+of\s+service|constructive\s+control\s+environment|"
             r"inclusion\s+(?:into|in\s+the\s+(?:current|mine|resource)))",
@@ -99,6 +102,7 @@ NON_SUSTAINABILITY_PATTERNS: List[Tuple[re.Pattern, str]] = [
         re.compile(
             r"\b(?:i|we)\s+(?:would\s+(?:also\s+)?like\s+to\s+|wish\s+to\s+|also\s+)?(?:thank|congratulate|express|extend)\b|"
             r"\bto\s+(?:thank|congratulate)\b|\bit\s+is\s+(?:both\s+)?an?\s+(?:great\s+)?(?:privilege|pleasure|honou?r)\b|"
+            r"\b(?:his|her)\s+(?:career|personal|dedication|passion|expertise|leadership)\b|\bhas\s+been\s+the\s+(?:president|chairman|chairperson|director)\s+of\b|"
             r"\b(?:he|she)\b(?!\s+(?:added|said|noted|explained))|\b(?:is|are|was|were)\s+proud\s+of\s+(?:what|the\s+commitment)\b",
             re.I,
         ),
@@ -384,11 +388,10 @@ class LLMService:
                     assessment=AssessmentCategory.UNSUBSTANTIATED,
                     confidence=EvaluationConfidence.HIGH,
                     reasoning=(
-                        f"[Rule-Based Evaluation] While the document addresses {cat_str} in related contexts, "
-                        f"it provides no verifiable performance metrics or completed milestones substantiating "
-                        f"that this specific achievement was realized."
+                        f"[Rule-Based Evaluation] The document mentions {cat_str} elsewhere, but no other passage was found "
+                        f"that confirms this result with a matching figure or a completed milestone."
                     ),
-                    caveats=[f"The document lacks measurable achievement or progress metrics for {cat_str}."],
+                    caveats=[f"No other passage was found that confirms this {cat_str} result."],
                     referenced_evidence=refs,
                     evaluation_mode=EvaluationMode.RULE_BASED,
                     model_name=None,
@@ -478,10 +481,10 @@ class LLMService:
                     assessment=AssessmentCategory.UNSUBSTANTIATED,
                     confidence=EvaluationConfidence.MEDIUM,
                     reasoning=(
-                        f"[Rule-Based Evaluation] The claim states a forward-looking {cat_str} commitment, but the document's disclosures "
-                        f"provide no formal target milestones, implementation details, or roadmaps."
+                        f"[Rule-Based Evaluation] The claim states a {cat_str} commitment, but no other passage was found "
+                        f"that backs it with an amount, a milestone or a dated plan."
                     ),
-                    caveats=[f"The document contains no formal commitment or milestone targets for {cat_str}."],
+                    caveats=[f"No other passage was found with a figure or milestone for this {cat_str} commitment."],
                     referenced_evidence=refs,
                     evaluation_mode=EvaluationMode.RULE_BASED,
                     model_name=None,

@@ -38,7 +38,7 @@ Then open http://localhost:3000.
 4. **Look for evidence** in the rest of the document. A claim is never evidence for itself, and a claim with a figure needs a matching figure.
 5. **Give a verdict and a score** using fixed, published rules. The same document always gives the same score.
 
-The rules are in [docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md](docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md) (version 1.2.0) and on the site's Method page.
+The rules are in [docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md](docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md) (version 1.3.0) and on the site's Method page.
 
 | Folder | What's in it |
 | --- | --- |
@@ -74,7 +74,7 @@ The same checks run on GitHub for every pull request.
 - Verdicts come from word, figure and date rules, not human reading. Accuracy hasn't been measured against expert reviewers.
 - Scanned PDFs without selectable text can't be read, except three checked ones for Unilever Ghana and Access Bank (Ghana). Their text was
   read once with the free tool Tesseract and stored in `app/scans/`. It can contain misread words and figures, so those results carry a warning.
-- Checked reports are on file for 26 of the 29 Ghana companies, the newest from 2023 to 2025 except for Produce Buying Company (2022).
+- Checked reports are on file for 27 of the 29 Ghana companies, the newest from 2023 to 2025 except for Produce Buying Company and Cocoa Processing Company (2022).
   The rest need a link. The exchange's own site, gse.com.gh, refuses downloads from the hosted API.
 - Results are saved in the browser. The API keeps nothing after a restart.
 
