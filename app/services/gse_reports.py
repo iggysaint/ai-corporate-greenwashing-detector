@@ -87,6 +87,13 @@ KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
     ],
     "DASPHARMA": [
         {
+            "title": "Dannex Ayrton Starwin 2024 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2024",
+            "source_url": "https://www.sicbrokerage.com/files/press_releases/PR-364_DANNEX_AYRTON_STARWIN_PLC_ANNUAL_REPORT_AND_FINANCIAL_STATEMENTS_FOR_THE_YEAR_ENDED_DECEMBER_31,_2024._(2).pdf",
+            "format": "pdf",
+        },
+        {
             "title": "Dannex Ayrton Starwin 2021 Annual Report",
             "source_type": "annual_report",
             "reporting_period": "2021",
@@ -95,6 +102,27 @@ KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
         },
     ],
     "EGH": [
+        {
+            "title": "Ecobank Ghana 2025 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2025",
+            "source_url": "https://www.ecobank.com/upload/publication/20260527091734787QH3WH5P2EE/20260601103938537N.pdf",
+            "format": "pdf",
+        },
+        {
+            "title": "Ecobank Ghana 2024 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2024",
+            "source_url": "https://www.ecobank.com/upload/publication/20250418104405729YDH4XZBQGP/202506040151505879.pdf",
+            "format": "pdf",
+        },
+        {
+            "title": "Ecobank Ghana 2023 Sustainability Report",
+            "source_type": "sustainability_report",
+            "reporting_period": "2023",
+            "source_url": "https://www.ecobank.com/upload/publication/202404020850504564ZJAYM4HWV/20240402085045497C.pdf",
+            "format": "pdf",
+        },
         {
             "title": "Ecobank Ghana 2021 Annual Report",
             "source_type": "annual_report",
@@ -225,6 +253,20 @@ KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
         },
     ],
     "SCB": [
+        {
+            "title": "Standard Chartered Bank Ghana 2025 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2025",
+            "source_url": "https://av.sc.com/gh/content/docs/gh-scb-annual-report-2025.pdf",
+            "format": "pdf",
+        },
+        {
+            "title": "Standard Chartered Bank Ghana 2024 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2024",
+            "source_url": "https://av.sc.com/gh/content/docs/gh-scb-ghana-annual-report-2024.pdf",
+            "format": "pdf",
+        },
         {
             "title": "Standard Chartered Bank Ghana 2019 Annual Report",
             "source_type": "annual_report",
