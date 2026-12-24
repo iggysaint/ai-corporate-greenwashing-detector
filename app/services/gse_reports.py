@@ -8,6 +8,22 @@ SIC Brokerage, a Ghana Stock Exchange broker. `publication_date` is left out whe
 from typing import Dict, List
 
 KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
+    "ADB": [
+        {
+            "title": "Agricultural Development Bank 2025 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2025",
+            "source_url": "https://agricbank.com/storage/2025-ADB-Annual-Report_Audited.pdf",
+            "format": "pdf",
+        },
+        {
+            "title": "Agricultural Development Bank 2024 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2024",
+            "source_url": "https://agricbank.com/wp-content/uploads/2025/09/Web_2024-ADB-Annual-Report-compressed-2.pdf",
+            "format": "pdf",
+        },
+    ],
     "AGA": [
         {
             "title": "AngloGold Ashanti 2024 Sustainability Report",
@@ -48,6 +64,24 @@ KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
             "source_type": "annual_report",
             "reporting_period": "2024",
             "source_url": "https://calbank.net/wp-content/uploads/2025/10/2024-Annual-Report-CalBank_compressed.pdf",
+            "format": "pdf",
+        },
+    ],
+    "CLYD": [
+        {
+            "title": "Clydestone 2024 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2024",
+            "source_url": "https://clydestone.com/files/reports/q0j0_Clydestone%20Annual%20Report%202024.pdf",
+            "format": "pdf",
+        },
+    ],
+    "CMLT": [
+        {
+            "title": "Camelot Ghana 2023 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2023",
+            "source_url": "https://www.camelotprint.com/wp-content/uploads/2025/06/Annual-report-2023-soft-copy.pdf",
             "format": "pdf",
         },
     ],
@@ -128,6 +162,24 @@ KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
             "format": "pdf",
         },
     ],
+    "IIL": [
+        {
+            "title": "Intravenous Infusions 2023 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2023",
+            "source_url": "https://iil.com.gh/documents/2024/06/Final-IIL-plc-2024-Report.pdf",
+            "format": "pdf",
+        },
+    ],
+    "MAC": [
+        {
+            "title": "Mega African Capital 2024 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2024",
+            "source_url": "https://www.sicbrokerage.com/files/press_releases/PR-340_MEGA_AFRICAN_CAPITAL_LIMITED_ANNUAL_REPORT_AND_FINANCIAL_STATEMENTS_2024_(2).pdf",
+            "format": "pdf",
+        },
+    ],
     "MTNGH": [
         {
             "title": "Scancom PLC (MTN Ghana) 2024 Annual Report",
@@ -151,6 +203,15 @@ KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
             "reporting_period": "2022",
             "publication_date": "2023-09-01",
             "source_url": "https://mtn.com.gh/wp-content/uploads/2023/09/MTNGH-2022-Annual-Report.pdf",
+            "format": "pdf",
+        },
+    ],
+    "PBC": [
+        {
+            "title": "Produce Buying Company 2022 Annual Financial Statements",
+            "source_type": "annual_report",
+            "reporting_period": "2022",
+            "source_url": "https://www.pbcgh.com/downloads/PBC_AnnualReports/PBCLimited_AnnualReport2021-2022.pdf",
             "format": "pdf",
         },
     ],

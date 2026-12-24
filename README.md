@@ -73,7 +73,7 @@ The same checks run on GitHub for every pull request.
 - One document is read at a time. Evidence published elsewhere isn't considered.
 - Verdicts come from word, figure and date rules, not human reading. Accuracy hasn't been measured against expert reviewers.
 - Scanned PDFs without selectable text can't be read.
-- Checked reports are on file for 18 of the 29 Ghana companies, and three of those only have an older one (2019 or 2021).
+- Checked reports are on file for 24 of the 29 Ghana companies, and four of those only have an older one (2019 to 2022).
   The rest need a link. The exchange's own site, gse.com.gh, refuses downloads from the hosted API.
 - Results are saved in the browser. The API keeps nothing after a restart.
 

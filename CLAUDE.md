@@ -73,8 +73,9 @@ See `frontend/README.md` for pages and design rules, and `frontend/AGENTS.md` be
 
 - Scores from versions before method 1.2.0 are not comparable.
 - Accuracy has not been measured against human reviewers.
-- `app/services/gse_reports.py` has checked reports for 18 of 29 Ghana companies. Missing: ACCESS, ADB, ALW, CLYD, CMLT, CPC, GCB,
-  IIL, MAC, PBC, UNIL. `gse.com.gh` and `unileverghana.com` answer the hosted API with HTTP 403; don't disguise the app to get round it.
+- `app/services/gse_reports.py` has checked reports for 24 of 29 Ghana companies. Missing: ACCESS (its server sends an incomplete
+  certificate chain; never turn off certificate checks), ALW, CPC, GCB and UNIL. `gse.com.gh`, `unileverghana.com` and
+  `gcbbank.com.gh` refuse the app; don't disguise it to get round that. SIC Brokerage's copies for ACCESS and UNIL are scans.
 
 ## How to work
 
