@@ -85,7 +85,7 @@ NON_SUSTAINABILITY_PATTERNS: List[Tuple[re.Pattern, str]] = [
     # Accounting and trading results that only mention staff, sustainability or inclusion in passing
     (
         re.compile(
-            r"\b(?:operating\s+(?:income|expenses?)|staff\s+costs?|interest\s+(?:earned|income)|(?:as\s+a|to|the)\s+going\s+concern|ifrs\s+\d+|"
+            r"\b(?:(?:operating|membership|other)\s+income|operating\s+expenses?|staff\s+costs?|interest\s+(?:earned|income)|(?:as\s+a|to|the)\s+going\s+concern|ifrs\s+\d+|"
             r"(?:personnel|staff|employee)\s+expenses?|termination\s+benefits|staff[-\s]level\s+agreement|global\s+electricity\s+(?:production|generation)|"
             r"(?:reduction|increase|drop|decline)\s+(?:of|in)\s+(?:crops?|yields?|output)|"
             r"customer\s+credit\s+risk|(?:sustainability|sustainable)(?:\s+and\s+\w+)?\s+of\s+(?:the\s+|our\s+|its\s+)?(?:product|growth|earnings|profit|debt|revenue)|"

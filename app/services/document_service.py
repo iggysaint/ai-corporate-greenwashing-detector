@@ -51,11 +51,51 @@ SECTION_TYPE_MAP = {
     "item_16": "summary",
 }
 
-# Regex matching 10-K Item headers across common formatting variations
+# "Item 1A.", "ITEM 2. |", "Items 1 and 2." at the start of a line
 ITEM_HEADER_PATTERN = re.compile(
-    r"(?i)(?:^|\n)\s*(ITEM\s+(?:1[0-6]|[1-9])[A-Z]?)\s*[:.\-—–]?\s*([^\n\r]{2,120})",
-    re.MULTILINE,
+    r"(?:^|\n)[ \t|]*(items?\s+(1[0-6]|[1-9])\s?([a-c])?)\b(?:\s*(?:and|&|,)\s*(?:items?\s+)?\d{1,2}[a-c]?\b)*", re.I
 )
+# The official title of each item, letters only: filings often break a heading in the middle of a word
+ITEM_TITLES = {
+    "item_1": ("business", "descriptionofbusiness"),
+    "item_1a": ("riskfactors",),
+    "item_1b": ("unresolvedstaff",),
+    "item_1c": ("cybersecurity",),
+    "item_2": ("propert", "descriptionofpropert"),
+    "item_3": ("legalproceedings",),
+    "item_4": ("minesafety", "submissionofmatters", "reserved", "removedandreserved"),
+    "item_4a": ("informationabout", "executiveofficers"),
+    "item_5": ("market",),
+    "item_6": ("reserved", "selected", "removedandreserved"),
+    "item_7": ("management",),
+    "item_7a": ("quantitative",),
+    "item_8": ("financialstatements", "consolidatedfinancial"),
+    "item_9": ("changesin",),
+    "item_9a": ("controls",),
+    "item_9b": ("otherinformation",),
+    "item_9c": ("disclosureregarding",),
+    "item_10": ("directors",),
+    "item_11": ("executivecompensation",),
+    "item_12": ("securityownership",),
+    "item_13": ("certainrelationships",),
+    "item_14": ("principal",),
+    "item_15": ("exhibit", "financialstatement"),
+    "item_16": ("form10", "formk", "summary"),
+}
+ITEM_ORDER = {code: n for n, code in enumerate(ITEM_TITLES)}
+# What comes before a mention of an item, such as 'refer to' or an opening quote. "Table of Contents" is a page header.
+HALF_SENTENCE = re.compile(
+    r"(?:\b(?:in|to|see|under|with|and|or|of|on|by|at|from|the|our|within|per|both|also|part\s+[iv]+)|[,;(“‘–-]|\s[\"'])\s*$"
+)
+# Contents list entries stand close together; real sections don't start in a run of five this close
+CONTENTS_GAP = 400
+# Text before the first section that is longer than a cover page holds a section whose heading wasn't recognised
+OPENING_CHARS = 3000
+# Some companies print the financial section after the last items, which then hold far more than their own text
+LONG_LATE_ITEM = 30_000
+LATE_ITEMS = {"item_9b", "item_9c", "item_10", "item_11", "item_12", "item_13", "item_14", "item_15", "item_16"}
+MDA_HEADING = re.compile(r"^\W*management[’']s\s+discussion\s+and\s+analysis\b[^|\n]{0,80}$", re.I | re.M)
+AUDIT_HEADING = re.compile(r"^\W*reports?\s+of\s+independent\s+registered\s+public\s+accounting\s+firm\W*$", re.I | re.M)
 
 
 class DocumentService:
@@ -169,7 +209,7 @@ class DocumentService:
             title = soup.title.string.strip()
 
         # Remove scripts, styles, metadata, and non-printable elements
-        for element in soup(["script", "style", "noscript", "meta", "link", "header", "footer"]):
+        for element in soup(["script", "style", "noscript", "meta", "link", "header", "footer", "ix:header"]):
             element.decompose()
 
         # Format tables to retain tabular numeric context
@@ -205,11 +245,56 @@ class DocumentService:
 
         return cleaned_text, title
 
-    def detect_sections(self, text: str) -> List[DocumentSection]:
-        """Detect and segment standard SEC 10-K sections from normalized text.
+    @staticmethod
+    def _item_headings(text: str) -> List[Tuple[int, str, str]]:
+        """The (position, item code, title) of each real section heading, in reading order.
 
-        Distinguishes substantive body sections from Table of Contents (TOC) references
-        by grouping occurrences of each Item header and selecting the prevailing body section.
+        A mention such as 'refer to "Item 1A. Risk Factors" on page 21' often starts its own line, because it is a
+        link. It is told apart by the half sentence before it or the punctuation after it.
+        """
+        found: List[Tuple[int, str, str]] = []
+        for match in ITEM_HEADER_PATTERN.finditer(text):
+            code = f"item_{match.group(2)}{(match.group(3) or '').lower()}"
+            after = text[match.end():match.end() + 200]
+            letters = re.sub(r"[^a-z0-9]", "", after.lower())
+            title = next((t for t in ITEM_TITLES.get(code, ()) if letters.startswith(t)), None)
+            if not title or re.match(r"[^\n]*\(continued\)", after.lstrip(" .\n|"), re.I):
+                continue
+            before = text[max(0, match.start(1) - 40):match.start(1)]
+            if HALF_SENTENCE.search(before) or re.match(r"[^\n]*\n\s*(?:[,”\"’)]|\.\s)", after.lstrip(" .:|—–-\n")):
+                continue
+            line = next((part.strip(" |") for part in after.lstrip(" .:|—–-\n").split("\n") if part.strip(" |")), "")
+            if re.search(r"\.{3,}", line):
+                continue
+            found.append((match.start(1), code, f"{' '.join(match.group(1).split()).title()}. {line[:120]}"))
+
+        # Leave out the contents list: at least five items close together, most of which come again later
+        start = 0
+        while start < len(found):
+            end = start + 1
+            while end < len(found) and found[end][0] - found[end - 1][0] <= CONTENTS_GAP and ITEM_ORDER[found[end][1]] > ITEM_ORDER[found[end - 1][1]]:
+                end += 1
+            later = {code for _, code, _ in found[end:]}
+            if end - start >= 5 and sum(code in later for _, code, _ in found[start:end]) * 2 > end - start:
+                del found[start:end]
+            else:
+                start = end
+
+        # Sections come in a fixed order, so keep the longest run in that order, taking the first where two fit equally
+        best: List[List[Tuple[int, str, str]]] = [[] for _ in found]
+        for n in range(len(found) - 1, -1, -1):
+            follow: List[Tuple[int, str, str]] = []
+            for m in range(n + 1, len(found)):
+                if ITEM_ORDER[found[m][1]] > ITEM_ORDER[found[n][1]] and len(best[m]) > len(follow):
+                    follow = best[m]
+            best[n] = [found[n], *follow]
+        return max(best, key=len, default=[])
+
+    def detect_sections(self, text: str) -> List[DocumentSection]:
+        """Cut the text of a 10-K into its standard sections.
+
+        No long stretch of text is dropped: if the first section found starts late, the text before it is kept as an
+        opening section.
 
         Args:
             text: Normalized document plain text.
@@ -220,66 +305,40 @@ class DocumentService:
         if not text:
             return []
 
-        all_matches = list(ITEM_HEADER_PATTERN.finditer(text))
-
-        if not all_matches:
+        headings = self._item_headings(text)
+        if not headings:
             logger.info("No standard 10-K Item headings detected; defaulting to full document section.")
-            return [
-                DocumentSection(
-                    section_id="full_document",
-                    section_title="Full Document",
-                    section_type="other",
-                    text=text,
-                    start_position=0,
-                    end_position=len(text),
-                    word_count=len(text.split()),
-                )
-            ]
+            headings = [(0, "full_document", "Full Document")]
+        elif headings[0][0] > OPENING_CHARS and headings[0][1] != "item_1":
+            headings.insert(0, (0, "opening", "Opening pages"))
 
-        # In SEC filings, Table of Contents entries precede the actual body sections.
-        # Discard entries containing dot leaders (e.g. ".... 1") and choose the last occurrence of each Item code.
-        by_code: Dict[str, List[re.Match]] = {}
-        for m in all_matches:
-            code = re.sub(r"\s+", "_", m.group(1).lower())
-            desc = m.group(2).strip()
-            if re.search(r"\.{3,}", desc):
-                continue
-            by_code.setdefault(code, []).append(m)
-
-        body_matches = [occurrences[-1] for occurrences in by_code.values()]
-        body_matches.sort(key=lambda m: m.start())
-
-        if not body_matches:
-            body_matches = all_matches
+        cuts: List[Tuple[int, str, str]] = []
+        for (start, code, title), (end, _, _) in zip(headings, [*headings[1:], (len(text), "", "")]):
+            cuts.append((start, code, title))
+            if code in LATE_ITEMS and end - start > LONG_LATE_ITEM:
+                discussion = MDA_HEADING.search(text, start, end)
+                if discussion:
+                    cuts.append((discussion.start(), "item_7", "Management's Discussion and Analysis"))
+                accounts = AUDIT_HEADING.search(text, discussion.end() if discussion else start, end)
+                if accounts:
+                    cuts.append((accounts.start(), "item_8", "Financial Statements"))
 
         sections: List[DocumentSection] = []
-        for i, match in enumerate(body_matches):
-            raw_item_code = match.group(1).strip()
-            # Normalize item code e.g. "ITEM 1A" -> "item_1a"
-            norm_id = re.sub(r"\s+", "_", raw_item_code.lower())
-            heading_desc = match.group(2).strip()
-            section_title = f"{raw_item_code.title()}. {heading_desc}"
-
-            start_pos = match.start()
-            end_pos = body_matches[i + 1].start() if i + 1 < len(body_matches) else len(text)
-
-            section_text = text[start_pos:end_pos].strip()
-            section_type = SECTION_TYPE_MAP.get(norm_id, "other")
-            word_count = len(section_text.split())
-
+        for (start, code, title), (end, _, _) in zip(cuts, [*cuts[1:], (len(text), "", "")]):
+            section_text = text[start:end].strip()
             sections.append(
                 DocumentSection(
-                    section_id=norm_id,
-                    section_title=section_title,
-                    section_type=section_type,
+                    section_id=code,
+                    section_title=title,
+                    section_type=SECTION_TYPE_MAP.get(code, "other"),
                     text=section_text,
-                    start_position=start_pos,
-                    end_position=end_pos,
-                    word_count=word_count,
+                    start_position=start,
+                    end_position=end,
+                    word_count=len(section_text.split()),
                 )
             )
 
-        logger.info("Successfully detected %d substantive 10-K sections", len(sections))
+        logger.info("Detected %d sections", len(sections))
         return sections
 
     def process_document(

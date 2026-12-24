@@ -62,6 +62,7 @@ DISCLAIMER = re.compile(
     r"^(?!.*\b(?:we|our|us|corporation|company|group)\b).*\d\s?(?:%|per\s?cent)\s+of\s+global\s+(?:[a-z0-9]+\s+){0,2}emissions|"
     r"\baverage\s+global\s+temperatures?\s+(?:reached|rose|exceeded)\b|"
     # goals set by governments, regulators and treaties
+    r"\b(?:legislation|regulations?|laws|directives?)\s+that\s+(?:aims?|seeks?|intends?)\s+to\b|"
     r"^\W*(?:(?:accordingly|additionally|further(?:more)?|in\s+addition),?\s+)?(?:the\s+)?(?:parties\s+to\s+the\s+paris|paris\s+agreement\b|agreement\s+reached\s+in\s+paris|"
     r"(?:u\.?s\.?\s+)?epa\b|eu\s+ets\b|white\s+house\b)", re.I
 )
