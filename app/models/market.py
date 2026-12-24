@@ -109,6 +109,7 @@ class MarketDocument(BaseModel):
     publication_date: Optional[str] = Field(None, description="Publication or filing date (YYYY-MM-DD)")
     source_url: Optional[str] = Field(None, description="Original document URL")
     source_origin: Optional[SourceOrigin] = Field(None, description="Who vouches for the document's identity")
+    scanned: bool = Field(False, description="True when the text was read from pictures of pages and may contain misreadings")
     retrieval_status: str = Field(default="pending", description="Retrieval status: pending, retrieved, failed, unavailable")
     text_content: Optional[str] = Field(None, description="Extracted plain text content")
     text_length: Optional[int] = Field(None, description="Character length of extracted text")

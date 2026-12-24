@@ -771,6 +771,7 @@ class ScoringService:
             url=doc.source_url,
             reporting_period=doc.reporting_period,
             published=doc.publication_date,
+            scanned=doc.scanned,
         )
         # A link supplied by one user must never become "the" result other users see for that company:
         # it is returned to the requester only.

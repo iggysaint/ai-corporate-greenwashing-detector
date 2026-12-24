@@ -73,9 +73,14 @@ See `frontend/README.md` for pages and design rules, and `frontend/AGENTS.md` be
 
 - Scores from versions before method 1.2.0 are not comparable.
 - Accuracy has not been measured against human reviewers.
-- `app/services/gse_reports.py` has checked reports for 24 of 29 Ghana companies. Missing: ACCESS (its server sends an incomplete
-  certificate chain; never turn off certificate checks), ALW, CPC, GCB and UNIL. `gse.com.gh`, `unileverghana.com` and
-  `gcbbank.com.gh` refuse the app; don't disguise it to get round that. SIC Brokerage's copies for ACCESS and UNIL are scans.
+- `app/services/gse_reports.py` has checked reports for 26 of 29 Ghana companies. Missing: ALW, CPC and GCB. `gse.com.gh`,
+  `unileverghana.com` and `gcbbank.com.gh` refuse the app; don't disguise it to get round that. Access Bank's own site sends an incomplete
+  certificate chain; never turn off certificate checks.
+- UNIL and ACCESS are scans: `scan_text` entries read once by `scripts/read_scan.py` into `app/scans/`, used only when the download's SHA-256
+  matches, and labelled in the app (`scanned`). Compare every quoted figure with the page images before adding another, and again after
+  any rule change that alters what is quoted from them.
+- Known rule gaps: "plastic waste" isn't a recognised topic (Unilever's tonnage is missed), and an IMF "staff-level agreement" in Access Bank's
+  notes is taken for a claim about staff. Fixing either changes the method for every company and needs a version bump.
 
 ## How to work
 
