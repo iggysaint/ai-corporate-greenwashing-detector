@@ -72,8 +72,9 @@ The same checks run on GitHub for every pull request.
 
 - One document is read at a time. Evidence published elsewhere isn't considered.
 - Verdicts come from word, figure and date rules, not human reading. Accuracy hasn't been measured against expert reviewers.
-- Scanned PDFs without selectable text can't be read.
-- Checked reports are on file for 24 of the 29 Ghana companies, the newest from 2023 to 2025 except for Produce Buying Company (2022).
+- Scanned PDFs without selectable text can't be read, except three checked ones for Unilever Ghana and Access Bank (Ghana). Their text was
+  read once with the free tool Tesseract and stored in `app/scans/`. It can contain misread words and figures, so those results carry a warning.
+- Checked reports are on file for 26 of the 29 Ghana companies, the newest from 2023 to 2025 except for Produce Buying Company (2022).
   The rest need a link. The exchange's own site, gse.com.gh, refuses downloads from the hosted API.
 - Results are saved in the browser. The API keeps nothing after a restart.
 

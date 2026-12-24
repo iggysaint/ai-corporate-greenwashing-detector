@@ -46,6 +46,7 @@ class AssessedSource(BaseModel):
     url: Optional[str] = Field(None, description="Public link to the document")
     reporting_period: Optional[str] = Field(None, description="Reporting period, when known")
     published: Optional[str] = Field(None, description="Filing or publication date, when known")
+    scanned: bool = Field(False, description="True when the text was read from pictures of pages and may contain misreadings")
 
 
 class DimensionalScore(BaseModel):

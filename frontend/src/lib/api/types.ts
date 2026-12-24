@@ -118,6 +118,7 @@ export interface MarketDocument {
   publication_date: string | null;
   source_url: string | null;
   source_origin: SourceOrigin | null;
+  scanned: boolean;
   /** pending | retrieved | failed | unavailable */
   retrieval_status: string;
   text_content: string | null;
@@ -167,6 +168,8 @@ export interface AssessedSource {
   url: string | null;
   reporting_period: string | null;
   published: string | null;
+  /** Read from pictures of pages. Missing on results saved before scans were supported. */
+  scanned?: boolean;
 }
 
 /** app/models/scoring.py::DimensionalScore */

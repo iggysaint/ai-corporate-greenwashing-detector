@@ -19,6 +19,7 @@ import io
 import logging
 import re
 import time
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 import httpx
@@ -63,6 +64,9 @@ GSE_USER_AGENT = "Substantia/1.0"
 
 # Separates PDF pages inside extracted text, so evidence can be traced to a page
 PAGE_BREAK = "\f"
+
+# Stored readings of scanned reports, named by `scan_text` in the catalogue
+SCANS_DIR = Path(__file__).resolve().parent.parent / "scans"
 HTML_BLOCKS = ["p", "div", "li", "ul", "ol", "table", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "blockquote", "title"]
 
 # PDF reading limits
@@ -178,6 +182,19 @@ def extract_text_from_pdf(pdf_bytes: bytes) -> Tuple[str, int]:
     except Exception as err:
         logger.error("PDF text extraction failed: %s", err)
         raise GSEDocumentParsingError("Failed to extract text from PDF: it may be damaged or encrypted") from err
+
+
+def read_stored_scan(name: str, pdf_bytes: bytes) -> Tuple[str, int]:
+    """Return the stored reading of a scanned report, if `pdf_bytes` is exactly the file that was read.
+
+    Scans hold pictures of pages, and reading those takes minutes, so it is done once by `scripts/read_scan.py`.
+    The first line of the stored file is the SHA-256 of the PDF it came from.
+    """
+    digest, _, text = (SCANS_DIR / name).read_text(encoding="utf-8").partition("\n")
+    if hashlib.sha256(pdf_bytes).hexdigest() != digest:
+        raise GSEDocumentParsingError("This scanned report has changed since Substantia read it, so it can't be assessed")
+    pages = text.split(PAGE_BREAK)
+    return PAGE_BREAK.join(rebuild_paragraphs(page) for page in pages), len(pages)
 
 
 def extract_text_from_html(html_content: str) -> str:
@@ -505,6 +522,7 @@ class GSEService:
                         publication_date=entry.get("publication_date"),
                         source_url=entry.get("source_url"),
                         source_origin=SourceOrigin.VERIFIED_CATALOG,
+                        scanned="scan_text" in entry,
                         retrieval_status="pending",
                         format=entry.get("format", "unknown"),
                     )
@@ -574,6 +592,7 @@ class GSEService:
         title = f"{company.company_name} {source_type.value.replace('_', ' ').title()}"
         publication_date = None
         origin = SourceOrigin.USER_SUBMITTED
+        scan = None
         curated = self.find_curated_report(company.ticker, source_url)
         if curated:
             title = curated["title"]
@@ -581,6 +600,7 @@ class GSEService:
             reporting_period = curated.get("reporting_period")
             publication_date = curated.get("publication_date")
             origin = SourceOrigin.VERIFIED_CATALOG
+            scan = curated.get("scan_text")
 
         doc_id = self.generate_document_id(
             company.ticker,
@@ -638,7 +658,9 @@ class GSEService:
         page_count = None
 
         try:
-            if doc_format == "pdf":
+            if scan:
+                text_content, page_count = read_stored_scan(scan, content_bytes)
+            elif doc_format == "pdf":
                 text_content, page_count = extract_text_from_pdf(content_bytes)
             elif doc_format == "html":
                 text_content = extract_text_from_html(content_bytes.decode("utf-8", errors="replace"))
@@ -672,6 +694,7 @@ class GSEService:
             publication_date=publication_date,
             source_url=source_url,
             source_origin=origin,
+            scanned=bool(scan),
             retrieval_status="retrieved",
             text_content=text_content,
             text_length=len(text_content),

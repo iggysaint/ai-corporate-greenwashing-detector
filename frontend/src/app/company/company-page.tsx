@@ -245,6 +245,12 @@ function ReportBar({
           <p className={cn("text-sm", s?.origin === "user_submitted" ? "font-semibold text-unsub" : "text-ink-soft")}>
             {s ? `${ORIGIN[s.origin]}.` : ""} Assessed {formatDate(current.savedAt)}.
           </p>
+          {s?.scanned ? (
+            <p className="mt-1 max-w-[65ch] text-sm font-semibold">
+              This report is a scan, so its text was read from pictures of the pages. Words and figures can be misread: check a quote
+              against the document before relying on it.
+            </p>
+          ) : null}
         </div>
         <Button variant="line" className="no-print" aria-expanded={choosing} disabled={disabled} onClick={onToggle}>
           {choosing ? "Keep this report" : "Choose another report"}

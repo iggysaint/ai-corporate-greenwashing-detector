@@ -3,11 +3,24 @@
 An entry is added only after the file has been downloaded by the hosted API and its text confirmed to name the
 right company and year. Most come from the company's own site; a few are copies of the exchange's releases kept by
 SIC Brokerage, a Ghana Stock Exchange broker. `publication_date` is left out when it isn't known. Newest first.
+
+`scan_text` marks a scan: the file holds pictures of pages, and its text was read once by `scripts/read_scan.py` and kept
+in `app/scans/`. Every figure quoted in its assessment is compared with the pages before it is added.
 """
 
 from typing import Dict, List
 
 KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
+    "ACCESS": [
+        {
+            "title": "Access Bank (Ghana) 2024 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2024",
+            "source_url": "https://www.sicbrokerage.com/files/press_releases/PR-103_ACCESS_BANK_PLC_ANNUAL_REPORT_AND_FINANCIAL_STATEMENTS_FOR_THE_YEAR_ENDED_DECEMBER_31,_2024(2).pdf",
+            "format": "pdf",
+            "scan_text": "access_2024.txt",
+        },
+    ],
     "ADB": [
         {
             "title": "Agricultural Development Bank 2025 Annual Report",
@@ -330,6 +343,24 @@ KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
             "reporting_period": "2024",
             "source_url": "https://www.sicbrokerage.com/files/press_releases/PR-104_TOTALENERGIES_MARKETING_GHANA_PLC_ANNUAL_REPORT_AND_FINANCIAL_STATEMENTS_FOR_THE_YEAR_ENDED_DECEMBER_31,_2024_(2).pdf",
             "format": "pdf",
+        },
+    ],
+    "UNIL": [
+        {
+            "title": "Unilever Ghana 2025 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2025",
+            "source_url": "https://www.sicbrokerage.com/files/press_releases/PR-106_UNILEVER_GHANA_PLC_REPORT_AND_FINANCIAL_STATEMENTS_DECEMBER_31,_2025(2).pdf",
+            "format": "pdf",
+            "scan_text": "unil_2025.txt",
+        },
+        {
+            "title": "Unilever Ghana 2024 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2024",
+            "source_url": "https://www.sicbrokerage.com/files/press_releases/PR-098_UNILEVER_GHANA_PLC_REPORT_AND_FINANCIAL_STATEMENTS_DECEMBER_31,_2024_(2).pdf",
+            "format": "pdf",
+            "scan_text": "unil_2024.txt",
         },
     ],
 }
