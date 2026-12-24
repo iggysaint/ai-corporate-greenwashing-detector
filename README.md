@@ -38,7 +38,7 @@ Then open http://localhost:3000.
 4. **Look for evidence** in the rest of the document. A claim is never evidence for itself, and a claim with a figure needs a matching figure.
 5. **Give a verdict and a score** using fixed, published rules. The same document always gives the same score.
 
-The rules are in [docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md](docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md) (version 1.3.0) and on the site's Method page.
+The rules are in [docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md](docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md) (version 1.4.0) and on the site's Method page.
 
 | Folder | What's in it |
 | --- | --- |

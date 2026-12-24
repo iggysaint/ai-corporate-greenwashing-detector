@@ -40,7 +40,7 @@ from app.utils.exceptions import (
     EvaluationNotFoundError,
     FilingNotFoundError,
 )
-from app.utils.text import AUDITOR_WORDING, POINTER, is_heading, is_table_or_index
+from app.utils.text import AUDITOR_WORDING, DISCLAIMER, POINTER, is_heading, is_table_or_index
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,7 @@ NON_SUSTAINABILITY_PATTERNS: List[Tuple[re.Pattern, str]] = [
         "accounting_or_trading",
     ),
     (AUDITOR_WORDING, "auditor_wording"),
+    (DISCLAIMER, "disclaimer_or_forecast"),
     # Thanks, welcomes and descriptions of a person
     (
         re.compile(
@@ -129,6 +130,7 @@ NON_SUSTAINABILITY_PATTERNS: List[Tuple[re.Pattern, str]] = [
     (
         re.compile(
             r"^(?:if|unless|although|while|however,?\s+if|failure\s+to)\b|\b(?:may|might|could)\s+(?:not|fail|be\s+unable|harm|adversely|result)\b|"
+            r"\bability\s+to\b.*\b(?:is|are)\s+(?:dependent|contingent|subject)\s+(?:up)?(?:on|to)\b|"
             r"\bfail(?:s|ed|ure)?\s+to\b|\bviolations?\s+(?:occur|may)\b|\bnot\s+had\s+a\s+material\b",
             re.I,
         ),

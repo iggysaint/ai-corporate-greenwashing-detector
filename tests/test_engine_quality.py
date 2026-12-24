@@ -375,3 +375,37 @@ def test_a_heading_can_name_the_topic_of_a_result():
 def test_print_marks_are_not_part_of_the_claim():
     body = "We are committed to projects that benefit the community and the country as a whole."
     assert list(_assess(FILLER, "ANNUAL REPORT 2024 MUST USE.indd 28 06/02/2025 4:13 PM " + body, FILLER)) == [body]
+
+
+# ── Method 1.4.0: disclaimers, forecasts and other people's goals ──
+@pytest.mark.parametrize("text", [
+    "Current trends for policy and lower-emission solutions are not yet on a pathway to achieve net-zero by 2050.",
+    "As such, the Outlook does not project the degree of technology advancement for the world, or ExxonMobil, to meet net zero by 2050.",
+    "Similarly, discussion of future plans to reduce emissions is dependent on future market factors, such as policy.",
+    "Total energy supplied from wind and solar is expected to increase rapidly, growing nearly 350 percent from 2024 to 2050.",
+    "Accordingly, parties to the Paris Agreement have set targets to reduce emissions by 2030.",
+    "Our ability to execute on our plans to reduce our GHG emissions is subject to a number of risks and uncertainties.",
+])
+def test_disclaimers_and_forecasts_are_not_claims(text):
+    assert not _assess(FILLER, text)
+
+
+@pytest.mark.parametrize("text", [
+    "The project is expected to be the world's first net-zero by 2030 ethylene complex and will cut carbon emissions.",
+    "ExxonMobil aims to reach net-zero emissions by 2050 for its operated assets.",
+    "By 2030, we plan to reduce emissions in our combined Permian operations by more than half.",
+])
+def test_a_companys_own_goals_are_kept(text):
+    assert text in _assess(FILLER, text)
+
+
+def test_a_disclaimer_or_world_fact_is_not_evidence():
+    claim = "We are committed to mitigating the effects of global climate change and carbon emissions in Africa."
+    world = "Although the African continent contributes less than 3% of global carbon emissions, climate change has severe effects in Africa."
+    assert _assess(FILLER, claim, world)[claim].assessment != AssessmentCategory.SUPPORTED
+
+
+def test_only_the_disclaimer_is_cut_from_a_paragraph():
+    fact = "We cut carbon emissions by 15% in 2024."
+    text = f"{fact} The Outlook does not project net zero by 2050."
+    assert evidence_passages(text, "Another statement about something else entirely.") == [fact]
