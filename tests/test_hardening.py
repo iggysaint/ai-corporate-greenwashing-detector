@@ -156,6 +156,12 @@ def test_redirect_to_internal_address_is_refused(dns, target):
     assert len(seen) == 1  # the internal target was never contacted
 
 
+def test_redirect_without_a_target_is_an_error_not_a_crash(dns):
+    transport, _ = _serve(lambda r: httpx.Response(302))
+    with pytest.raises(httpx.HTTPStatusError):
+        security.safe_download_document("https://reports.example/r.pdf", transport=transport)
+
+
 def test_redirect_loop_is_bounded(dns):
     transport, seen = _serve(lambda r: httpx.Response(302, headers={"location": "https://reports.example/again"}))
     with pytest.raises(SecurityValidationError, match="redirects"):

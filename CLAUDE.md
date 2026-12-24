@@ -69,9 +69,10 @@ See `frontend/README.md` for pages and design rules, and `frontend/AGENTS.md` be
 
 ## Open items
 
-- **Live SEC and GSE sources have not been verified** since method 1.1.0. Scores from earlier versions are not comparable.
+- Scores from versions before method 1.1.0 are not comparable.
 - Accuracy has not been measured against human reviewers.
-- The verified Ghana catalogue covers MTNGH only.
+- `app/services/gse_reports.py` has checked reports for 18 of 29 Ghana companies. Missing: ACCESS, ADB, ALW, CLYD, CMLT, CPC, GCB,
+  IIL, MAC, PBC, UNIL. `gse.com.gh` and `unileverghana.com` answer the hosted API with HTTP 403; don't disguise the app to get round it.
 
 ## How to work
 

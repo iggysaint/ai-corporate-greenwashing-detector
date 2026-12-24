@@ -40,6 +40,7 @@ from app.models.market import (
 )
 from app.services.claims_service import ClaimsService, get_claims_service
 from app.services.gse_directory import SAVED_COMPANIES
+from app.services.gse_reports import KNOWN_PUBLIC_REPORTS
 from app.services.evidence_service import EvidenceService, get_evidence_service
 from app.services.llm_service import LLMService, get_llm_service
 from app.utils.cache import BoundedCache
@@ -85,36 +86,6 @@ GHANA_ESG_SECTORS = {
     "banking": ["financial inclusion", "mobile money", "microfinance"],
     "telecommunications": ["digital inclusion", "e-waste", "tower emissions"],
     "manufacturing": ["industrial waste", "effluent", "occupational safety"],
-}
-
-# Verified repository of published reports for prominent GSE issuers
-KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
-    "MTNGH": [
-        {
-            "title": "Scancom PLC (MTN Ghana) 2024 Annual Report",
-            "source_type": DocumentSourceType.ANNUAL_REPORT.value,
-            "reporting_period": "2024",
-            "publication_date": "2025-03-01",
-            "source_url": "https://mtn.com.gh/wp-content/uploads/2025/03/MTNGH-2024-Annual-Report-vf.pdf",
-            "format": "pdf",
-        },
-        {
-            "title": "Scancom PLC (MTN Ghana) 2023 Annual Report",
-            "source_type": DocumentSourceType.ANNUAL_REPORT.value,
-            "reporting_period": "2023",
-            "publication_date": "2024-03-01",
-            "source_url": "https://mtn.com.gh/wp-content/uploads/2024/03/MTNGH-2023-Annual-Report-v.f.pdf",
-            "format": "pdf",
-        },
-        {
-            "title": "Scancom PLC (MTN Ghana) 2022 Annual Report",
-            "source_type": DocumentSourceType.ANNUAL_REPORT.value,
-            "reporting_period": "2022",
-            "publication_date": "2023-09-01",
-            "source_url": "https://mtn.com.gh/wp-content/uploads/2023/09/MTNGH-2022-Annual-Report.pdf",
-            "format": "pdf",
-        },
-    ]
 }
 
 
@@ -377,10 +348,7 @@ class GSEService:
             GSEServiceError: If the API response is malformed.
         """
         if self._listing_cache is not None:
-            return GSECompanyListResponse(
-                companies=self._listing_cache,
-                total_count=len(self._listing_cache),
-            )
+            return self._listing(self._listing_cache)
 
         if time.monotonic() < self._live_retry_at:
             return self._saved_listing()
@@ -399,9 +367,15 @@ class GSEService:
         for company in companies:
             self._company_cache[company.ticker] = company
 
+        return self._listing(companies)
+
+    @staticmethod
+    def _listing(companies: List[GSECompany], saved: bool = False) -> GSECompanyListResponse:
         return GSECompanyListResponse(
             companies=companies,
             total_count=len(companies),
+            saved_list=saved,
+            with_reports=[c.ticker for c in companies if c.ticker in KNOWN_PUBLIC_REPORTS],
         )
 
     def _pause_live(self, err: Exception) -> None:
@@ -414,8 +388,7 @@ class GSEService:
         return GSECompany(ticker=ticker, company_name=entry[0], sector=entry[1]) if entry else None
 
     def _saved_listing(self) -> GSECompanyListResponse:
-        companies = [self._saved_company(t) for t in SAVED_COMPANIES]
-        return GSECompanyListResponse(companies=companies, total_count=len(companies), saved_list=True)
+        return self._listing([self._saved_company(t) for t in SAVED_COMPANIES], saved=True)
 
     def _with_saved_details(self, company: GSECompany) -> GSECompany:
         """The live list often gives the symbol in place of the name; fill in the real one when it is known."""
@@ -637,10 +610,19 @@ class GSEService:
             logger.warning("Report download timed out: %s", err)
             return failed("The request timed out while downloading the report")
         except httpx.HTTPStatusError as err:
-            return failed(f"The report host returned HTTP {err.response.status_code}")
+            code = err.response.status_code
+            if code in (401, 403, 429):
+                return failed(
+                    f"The website holding this report doesn't let Substantia download it (HTTP {code}). "
+                    "Try a copy on another site, such as the company's own"
+                )
+            return failed(f"The report host returned HTTP {code}")
         except httpx.HTTPError as err:
             logger.warning("Report download failed: %s", err)
             return failed("Connection failed: the report host could not be reached")
+        except Exception:  # an outside server can misbehave in ways no library maps to its own errors
+            logger.exception("Report download failed unexpectedly")
+            return failed("The report host sent a reply that could not be read")
 
         # Detect document format
         content_type = content_type.lower()
