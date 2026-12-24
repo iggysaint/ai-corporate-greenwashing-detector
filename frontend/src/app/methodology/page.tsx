@@ -6,7 +6,7 @@ import { VERDICT, VERDICTS } from "@/lib/format";
 export const metadata: Metadata = { title: "How the score works" };
 
 /*
- * Plain-language version of docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md (methodology 1.1.0). Change both together.
+ * Plain-language version of docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md (methodology 1.2.0). Change both together.
  */
 
 const BAND: Record<AssessmentCategory, [string, string]> = {
@@ -103,7 +103,7 @@ export default function MethodologyPage() {
       <h1 className="text-3xl font-bold sm:text-4xl">How the score works</h1>
       <p className="mt-4 max-w-[62ch] text-lg">
         Substantia follows fixed, published rules. The same document always gives the same score, and every result shows the claims, passages and
-        weights behind it. This page describes method version 1.1.0.
+        weights behind it. This page describes method version 1.2.0.
       </p>
       <div className="mt-12 grid gap-12 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <nav aria-label="On this page">
@@ -134,6 +134,20 @@ export default function MethodologyPage() {
             <p>
               A claim is never evidence for itself. Its own sentence, and near-copies of it elsewhere in the report, are set aside before the search
               begins. Saying something twice doesn&apos;t prove it.
+            </p>
+            <p>
+              A claim with a figure needs that figure confirmed in a sentence about the same thing. A claim without one needs a passage that adds
+              a real amount, not another general promise. A policy needs a sign that it is used, such as training or reporting. Titles, contents
+              lists, awards, directors&apos; biographies and the auditor&apos;s standard wording count as neither claims nor evidence.
+            </p>
+            <p>
+              A dated target, such as net zero by 2040, counts as backed when the report confirms the same target elsewhere. That shows the target
+              exists, not that it will be met.
+            </p>
+            <p>
+              A claim is marked inconsistent when the report gives a clashing figure. This is checked for the share of women in the workforce or on
+              the board, and for percentages on emissions, renewable energy, water and waste that are more than 20 points apart. The two figures
+              may use different definitions, so read both passages.
             </p>
             <p>
               What remains is searched for related passages, and the claim gets one of five verdicts. A verdict sets a starting score and a
@@ -202,7 +216,7 @@ export default function MethodologyPage() {
             <ul className="mt-3 max-w-[68ch] list-disc space-y-2 pl-5">
               <li>Only one document is read at a time. Evidence in another report, the news or a database isn&apos;t seen.</li>
               <li>Fixed rules match words, figures and dates. They can miss context, especially in long tables, so read the passage yourself.</li>
-              <li>A report can repeat a claim in new words. That can still be taken for evidence, so check that the passage adds facts.</li>
+              <li>A report can repeat a claim in new words. That can still be taken for evidence, especially for dated targets, so check that the passage adds facts.</li>
               <li>Claims the system fails to spot aren&apos;t counted anywhere.</li>
               <li>If you supply a link, Substantia can&apos;t confirm the document is genuine or belongs to that company.</li>
             </ul>

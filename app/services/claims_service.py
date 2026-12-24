@@ -22,13 +22,16 @@ from app.services.sec_service import SECService, get_sec_service
 from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 from app.utils.exceptions import ClaimNotFoundError
-from app.utils.text import split_sentences
+from app.utils.text import is_same_statement, split_sentences
 
 logger = logging.getLogger(__name__)
 
 MONEY = re.compile(r"(?:GHS|GH₵|GH¢|US\$|USD|\$)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:thousand|million|billion|m|bn)\b)?", re.I)
 COUNTED_THINGS = re.compile(
-    r"\b\d[\d,]*\s+(?:trees|employees|people|women|students|pupils|schools|communities|households|farmers|patients|beneficiaries|scholarships|boreholes|sites)\b", re.I
+    # up to three describing words: "2,200 needy and brilliant students"
+    r"(?<![\w,.])(?!(?:19|20)\d\d\b)\d[\d,]{0,14}\s+(?:(?!(?:of|to|for|in|on|at|by|per|with|from|million|billion)\b)[a-z-]+\s+){0,3}"
+    r"(?:trees|employees|people|individuals|women|girls|youth|students|pupils|schools|communities|households|farmers|patients|"
+    r"beneficiaries|entrepreneurs|scholarships|jobs|boreholes|outlets|sites)\b", re.I
 )
 
 # Patterns indicating purely hypothetical risk/forward-looking disclosures to filter out
@@ -258,7 +261,14 @@ class ClaimsService:
 
         # 3. Quantitative Target Value & Unit
         # Percentage match (no \b after % since % is non-word char)
-        pct_match = re.search(r"\b(\d+(?:\.\d+)?%)(?!\w)", sentence)
+        # The figure reached, not the limit it is compared with: "met the 30% minimum, giving 50%", "target of 40% to achieve 41%"
+        pct_matches = list(re.finditer(r"\b(\d+(?:\.\d+)?%)(?!\w)", sentence))
+        reached = [
+            m for m in pct_matches
+            if not re.match(r"\s+(?:minimum|requirement|threshold|target|goal)\b", sentence[m.end():], re.I)
+            and not re.search(r"\b(?:minimum|requirement|threshold|target|goal)\s+of\s+$", sentence[:m.start()], re.I)
+        ]
+        pct_match = next(iter(reached or pct_matches), None)
         if pct_match:
             target_value = pct_match.group(1)
             unit = "percent"
@@ -395,9 +405,14 @@ class ClaimsService:
                     # Normalize text for deduplication
                     norm_text = re.sub(r"[^a-z0-9]", "", sentence.lower())
 
-                    if norm_text in seen_claim_texts:
+                    existing_idx = seen_claim_texts.get(norm_text)
+                    if existing_idx is None:
+                        # The same statement printed again, with small differences or cut short, is one claim
+                        existing_idx = next(
+                            (i for i, c in enumerate(extracted_claims) if is_same_statement(c.claim_text, sentence)), None
+                        )
+                    if existing_idx is not None:
                         # Existing claim found: record additional source reference
-                        existing_idx = seen_claim_texts[norm_text]
                         existing_claim = extracted_claims[existing_idx]
 
                         # Only add if from a different section

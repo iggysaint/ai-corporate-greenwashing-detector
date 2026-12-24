@@ -59,7 +59,16 @@ from app.services.document_service import DocumentService, get_document_service
 from app.services.sec_service import SECService, get_sec_service
 from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
-from app.utils.text import evidence_passages, trim_to_terms
+from app.utils.text import (
+    AUDITOR_WORDING,
+    BIOGRAPHY,
+    POINTER,
+    evidence_passages,
+    is_heading,
+    is_table_or_index,
+    split_sentences,
+    trim_to_terms,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +112,7 @@ QUALIFYING_LANGUAGE_PATTERNS = [
     re.compile(r"\b(?:exceptions?|excluding|excludes?|with the exception of)\b", re.I),
     re.compile(r"\b(?:may|might|could)\s+(?:not\s+(?:be\s+)?\w+|be\s+delayed|take\s+longer)\b", re.I),
     re.compile(r"\b(?:not\s+yet|has\s+not|have\s+not|behind\s+(?:schedule|target)|fell\s+short|did\s+not\s+(?:meet|achieve|reach))\b", re.I),
+    re.compile(r"\b(?:breach\s+of\s+(?:section|the|its)|failed\s+to|was\s+fined)\b", re.I),
 ]
 
 # Patterns indicating forward-looking target language (not achievement evidence)
@@ -147,6 +157,42 @@ _PERCENTAGE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:%|percent\b|per\s+cent\b)", re
 _NAMED_POLICY = re.compile(
     r"\b(code\s+of\s+(?:business\s+)?(?:conduct|ethics)|(?:[a-z]+-)?[a-z]+(?:\s+(?:rights|and\s+[a-z]+))?\s+policy)\b", re.I
 )
+_MEASURE = re.compile(
+    r"\b(?:hazardous|landfill|plastic|e-waste|food|equity|operated|production|intensity|flaring|methane|vehicles?|fleet|"
+    r"financed|buildings?|offices?|branches|data\s+cent(?:re|er)s?)\b", re.I
+)
+_POLICY_WORD = re.compile(r"\b(?:policy|code\s+of\s+conduct|standard|framework|program|protocol)\b", re.I)
+# Signs that a policy is used, not just named
+_POLICY_IN_USE = re.compile(
+    r"\b(?:sign(?:s|ed)|train(?:s|ed|ing)|breach(?:es)?|sanctions?|disciplinary|report(?:s|ed)|review(?:s|ed)|published|communicated|"
+    r"made\s+available|appl(?:y|ies)\s+to|set(?:s)?\s+out|require(?:s|d)|recommit|comply|compliance\s+with|hotline|portal|annually|investigat\w+|cases)\b", re.I
+)
+# Years, dates and references, which are numbers but not evidence of anything
+_NOT_A_FIGURE = re.compile(
+    r"\b(?:19|20)\d\d\b|\b(?:page|note|section|appendix|principle|objective|sdgs?|goal|iso|act|scope|category|tier|phase|level|item)s?\s+[\d.]+(?:\s*(?:,|and|&)\s*\d+)*|"
+    r"\bannual\s+report\s+\d+|\.indd\s+\d+|\d{1,2}/\d{1,2}/\d{4}|\d(?:\.\d)?\s?°|\b\d{1,2}:\d{2}\b|"
+    r"\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b|"
+    r"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|"
+    r"\b\d{1,2}(?:st|nd|rd|th)\b|^\W*\d{1,2}[.)]?\s", re.I
+)
+_OTHER_YEAR = re.compile(r"\(\s*(20\d\d)\s*:[^)]*\)")
+_WOMEN = re.compile(r"\b(?:women|females?)\b", re.I)
+# Words showing that a share is a goal, a change, or covers only some staff
+_NOT_A_LEVEL = re.compile(
+    r"\b(?:target(?:s|ing)?|goals?\s+(?:is|of)|aim\w*|minimum|requirement|at\s+least|by|from|over|above|leader\w*|manage\w*|senior|executives?|"
+    r"hire[sd]?|hiring|recruit\w*|promot\w+|engineer\w*|technical|contract\w*|temporary|graduates?|group-wide|africa)\b", re.I
+)
+# Words so common in company reports that sharing them says nothing about the subject
+STOCK_WORDS = set(
+    "achieve achieved achieving aim aims aiming ambitious appendix approach around being commit commitment commitments committed committing "
+    "continue continued continues continuing count create creating currency decrease decreased decreasing deliver delivering demonstrate demonstrates "
+    "develop development drive driving efforts enhance enhancing ensure ensures ensuring environment focus future goal goals good "
+    "ghana group growth help high impact implement implemented important improve improved improving increase increased increasing initiative initiatives key "
+    "long maintain maintaining make making management number part percent policies policy positive practices process progress "
+    "promote promoting provide provided providing reduce reduced reducing reduction reflects reflecting remain remains responsible stakeholders standards strategic "
+    "strategy strong support supporting sustainability sustainable system target targets through towards toward underscores "
+    "value values various well where within work working world year".split()
+)
 _VAGUE_POLICY = re.compile(r"^(?:a|an|the|our|this|its|new|company|group|formal|written|strict|clear)\s+policy$", re.I)
 
 
@@ -159,10 +205,13 @@ def _figure_matches(claim: Claim, passage: str) -> bool:
     """Whether the passage contains the claim's figure, or two amounts from which its percentage follows."""
     value = (claim.target_value or "").lower()
     expected = _plain_number(value)
-    if value in passage.lower():
-        return True
     if expected is None:
         return False
+    # Not inside a longer number: "90,000 students" is not confirmed by "390,000 students"
+    # A count needs only its number, because the words around it vary; the caller checks the subject
+    wanted = _NUMBER.match(value).group(0).rstrip(",") if claim.unit == "count" else value
+    if re.search(r"(?<![\d.,])" + re.escape(wanted) + r"(?![\w%]|[.,]\d)", passage.lower()):
+        return True
     if "%" not in value:
         return False
     if any(abs(float(p) - expected) <= 0.5 for p in _PERCENTAGE.findall(passage)):
@@ -176,22 +225,106 @@ def _figure_matches(claim: Claim, passage: str) -> bool:
     return any(abs(100 * (high - low) / base - expected) <= 0.6 for base in (high, low))
 
 
+def _specific_terms(claim: Claim, terms: List[str]) -> List[str]:
+    """The claim's own subject words: not its topic, the company's name, numbers or stock phrases."""
+    generic = set(claim.category.lower().split("_")) | set(re.findall(r"[a-z]+", claim.company_name.lower())) | STOCK_WORDS
+    generic |= {g.rstrip("s") for g in generic}
+    return [t for t in terms if t.rstrip("s") not in generic and t not in generic and not t[0].isdigit()]
+
+
+def _shared(specific: List[str], text: str) -> int:
+    """How many of the claim's subject words appear, treating singular and plural as the same word."""
+    words = {w.rstrip("s") for w in re.findall(r"[a-z0-9%]+", text.lower())}
+    return len({t.rstrip("s") for t in specific} & words)
+
+
+def _confirms_figure(claim: Claim, passage: str, specific: List[str]) -> bool:
+    """The claim's figure, in a sentence about the same thing. Equal numbers about different things prove nothing."""
+    metric_words = [w for w in (claim.metric or "").lower().split() if len(w) > 3]
+    topic = [w for w in claim.category.lower().split("_") if len(w) > 3]
+    claim_years = _extract_years(claim.claim_text)
+
+    def same_subject(sentence: str) -> bool:
+        if metric_words and all(_matches_term(w, sentence) for w in metric_words):
+            return True
+        shared = _shared(specific, sentence)
+        return shared >= 2 or (shared == len(specific) and _shared(topic, sentence) >= 1)
+
+    for sentence in split_sentences(passage):
+        # "42.8% in 2024 (2023: 41.6%)": the figure in brackets belongs to the other year
+        current = _OTHER_YEAR.sub(lambda m: m.group(0) if int(m.group(1)) in claim_years else " ", sentence)
+        if same_subject(current) and _figure_matches(claim, current):
+            return True
+    return False
+
+
+def _confirms_zero_target(claim: Claim, passage: str) -> bool:
+    """A net-zero or carbon-neutral claim with a year, stated elsewhere for the same year."""
+    value = re.sub(r"[\s-]+", " ", (claim.target_value or "").lower())
+    if value not in ("net zero", "carbon neutral") or value not in re.sub(r"[\s-]+", " ", passage.lower()):
+        return False
+    return claim.target_year is not None and claim.target_year in _extract_years(passage)
+
+
+def _has_concrete_detail(passage: str, specific: List[str]) -> bool:
+    """Whether a sentence about the claim's subject gives an amount, count or percentage.
+
+    One general statement can't back another: "we are committed to X" is not proof of "we are committed to X".
+    """
+    for sentence in split_sentences(passage):
+        text = _NOT_A_FIGURE.sub(" ", sentence)
+        if _NUMBER.search(text) and _shared(specific, sentence) >= 2:
+            return True
+    return False
+
+
+def _women_share(text: str) -> Optional[Tuple[str, float, int]]:
+    """The one share of women a sentence states, with who it covers and the year. None if anything is unclear."""
+    text = re.sub(r"\([^)]*\)", " ", text)  # "(2023: 41.6%)" is a comparison
+    shares, years = _PERCENTAGE.findall(text), _extract_years(text)
+    if len(shares) != 1 or len(years) != 1 or not _WOMEN.search(text) or _NOT_A_LEVEL.search(text):
+        return None
+    on_board = bool(re.search(r"\bboard\b", text, re.I))
+    if on_board == bool(re.search(r"\b(?:workforce|employees|staff)\b", text, re.I)):
+        return None
+    return ("board" if on_board else "workforce"), float(shares[0]), years.pop()
+
+
+def _women_shares_clash(claim_text: str, passage: str) -> bool:
+    """Two different figures for women in the same group and year, by more than rounding."""
+    claimed = _women_share(claim_text)
+    if not claimed:
+        return False
+    found = [f for f in map(_women_share, split_sentences(passage)) if f]
+    return any(f[0] == claimed[0] and f[2] == claimed[2] and abs(f[1] - claimed[1]) > 1.0 for f in found)
+
+
+def _can_be_evidence(passage: str) -> bool:
+    """Titles, flattened tables, cross-references, career histories and the auditor's own statement can't back a claim."""
+    if is_heading(passage) or is_table_or_index(passage) or AUDITOR_WORDING.search(passage) or BIOGRAPHY.search(passage):
+        return False
+    return not all(is_heading(s) or POINTER.search(s) for s in split_sentences(passage))
+
+
+def _policy_names(text: str) -> set:
+    """The policies a text names, such as "whistleblowing policy"."""
+    return {re.sub(r"[\s-]+", " ", m.lower()) for m in _NAMED_POLICY.findall(text) if not _VAGUE_POLICY.match(m)}
+
+
 def _same_named_policy(claim_text: str, passage: str) -> bool:
     """Whether the passage mentions the very policy the claim names, such as "whistleblowing policy"."""
-    names = {re.sub(r"[\s-]+", " ", m.lower()) for m in _NAMED_POLICY.findall(claim_text) if not _VAGUE_POLICY.match(m)}
+    names = _policy_names(claim_text)
     text = re.sub(r"[\s-]+", " ", passage.lower())
     return any(n in text for n in names)
 
 
-def _shares_substance(terms: List[str], category: str, matched: List[str]) -> bool:
+def _shares_substance(specific: List[str], passage: str) -> bool:
     """Whether a passage is about the same specific thing as the claim, beyond the general topic.
 
     Two sentences that both mention "employees" are not evidence for each other.
     """
-    generic = set(category.lower().replace("_", " ").split()) | {t.rstrip("s") for t in category.lower().split("_")}
-    specific = [t for t in terms if t not in generic and t.rstrip("s") not in generic and not t.isdigit()]
-    shared = [t for t in matched if t in specific]
-    return len(shared) >= 3 and len(shared) >= 0.25 * len(specific)
+    shared = _shared(specific, passage)
+    return shared >= 3 and shared >= 0.25 * len(specific)
 
 
 def _comparable_percentages(claim_text: str, passage: str) -> bool:
@@ -200,6 +333,9 @@ def _comparable_percentages(claim_text: str, passage: str) -> bool:
         return False
     claim_years, passage_years = _extract_years(claim_text), _extract_years(passage)
     if claim_years and passage_years and not claim_years & passage_years:
+        return False
+    # Hazardous waste and landfill waste, or operated and net equity emissions, are different measures
+    if len({frozenset(w.lower() for w in _MEASURE.findall(t)) for t in (claim_text, passage)}) > 1:
         return False
     scopes = [{d for m in EMISSION_SCOPE.findall(t) for d in m if d} for t in (claim_text, passage)]
     return not (scopes[0] and scopes[1] and scopes[0] != scopes[1])
@@ -589,53 +725,40 @@ class EvidenceService:
                         ):
                             return EvidenceRelationship.CONTRADICTORY
 
+        # Two different figures for the same group of women in the same year
+        if claim.claim_type != "target" or not has_target_language:
+            if _women_shares_clash(claim.claim_text, passage_text):
+                return EvidenceRelationship.CONTRADICTORY
+
         # A claim that states a figure needs that figure confirmed. Talking about the same topic with a different
         # number, or none, is context rather than support.
-        same_substance = _shares_substance(_extract_claim_concepts(claim)[1], claim.category, matched_terms)
+        specific = _specific_terms(claim, _extract_claim_concepts(claim)[1])
         states_figure = bool(claim.target_value) and _plain_number(claim.target_value) is not None
-        figure_confirmed = states_figure and _figure_matches(claim, passage_text)
-        past_claim = claim.claim_type in ("achievement", "current_state")
-
-        if claim.claim_type == "policy" and _same_named_policy(claim.claim_text, passage_text):
-            return EvidenceRelationship.QUALIFYING if has_qualifying_language else EvidenceRelationship.SUPPORTING
+        backed = EvidenceRelationship.QUALIFYING if has_qualifying_language else EvidenceRelationship.SUPPORTING
 
         # ── SUPPORTING / QUALIFYING detection ─────────────────────────
-        # Conservative requirement: reasonable relevance + metric presence + alignment
-        if relevance_score >= 0.30 and matched_terms and (figure_confirmed or same_substance):
-            claim_metric_words = [w for w in (claim.metric or "").lower().split() if len(w) > 3]
-            metric_present = not claim_metric_words or all(
-                _matches_term(w, text_lower)
-                for w in claim_metric_words
-            )
-
-            if metric_present:
-                # Direct quantitative match for any claim
-                if figure_confirmed or (claim.target_value and claim.target_value.lower() in text_lower):
-                    if has_qualifying_language:
-                        return EvidenceRelationship.QUALIFYING
-                    return EvidenceRelationship.SUPPORTING
-
-                # Target claim supported by target commitment in filing
-                if claim.claim_type == "target" and has_target_language:
-                    if has_qualifying_language:
-                        return EvidenceRelationship.QUALIFYING
-                    return EvidenceRelationship.SUPPORTING
-
-                # Achievement / current state claim supported by achievement or quantitative evidence
-                if past_claim and not states_figure and has_achievement_language:
-                    if has_qualifying_language:
-                        return EvidenceRelationship.QUALIFYING
-                    return EvidenceRelationship.SUPPORTING
-
-                # Policy claim supported by governance/policy text
-                if claim.claim_type == "policy":
-                    if re.search(
-                        r"\b(?:policy|code\s+of\s+conduct|standard|framework|program|protocol)\b",
-                        text_lower,
-                    ):
-                        if has_qualifying_language:
-                            return EvidenceRelationship.QUALIFYING
-                        return EvidenceRelationship.SUPPORTING
+        if claim.claim_type == "policy" and not states_figure:
+            # Naming the policy again isn't enough: something must show that it is used
+            if _POLICY_IN_USE.search(passage_text) and (
+                _same_named_policy(claim.claim_text, passage_text)
+                or (not _policy_names(claim.claim_text) and _shares_substance(specific, passage_text) and _POLICY_WORD.search(passage_text))
+            ):
+                return backed
+        elif relevance_score >= 0.30 or states_figure:
+            metric_words = [w for w in (claim.metric or "").lower().split() if len(w) > 3]
+            if all(_matches_term(w, text_lower) for w in metric_words):
+                if states_figure:
+                    if _confirms_figure(claim, passage_text, specific):
+                        return backed
+                elif _confirms_zero_target(claim, passage_text):
+                    return backed
+                elif _shares_substance(specific, passage_text) and _has_concrete_detail(
+                    passage_text, specific
+                ):
+                    # A plan can't prove that something was done
+                    past_claim = claim.claim_type in ("achievement", "current_state")
+                    if not past_claim or (has_achievement_language and not has_target_language):
+                        return backed
 
         # ── QUALIFYING detection (when not directly supporting) ─────────
         # A caveat only limits a claim it is clearly about; a loosely related one is just context
@@ -739,7 +862,7 @@ class EvidenceService:
             for para_clean in paragraphs:
                 para_len = len(para_clean) + 1
 
-                if len(para_clean) < MIN_PASSAGE_LENGTH or para_clean.count("|") >= 3:  # too short, or a table row
+                if len(para_clean) < MIN_PASSAGE_LENGTH or para_clean.count("|") >= 3 :  # too short, or a table row
                     section_offset += para_len
                     continue
 
@@ -767,7 +890,7 @@ class EvidenceService:
                     or (claim.target_value and claim.target_value.lower() in para_lower)
                 )
 
-                if score < MIN_RELEVANCE_THRESHOLD or not has_substantive_match:
+                if score < MIN_RELEVANCE_THRESHOLD or not has_substantive_match or not _can_be_evidence(para_clean):
                     section_offset += para_len
                     continue
 

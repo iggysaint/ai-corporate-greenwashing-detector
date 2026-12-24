@@ -40,6 +40,7 @@ from app.utils.exceptions import (
     EvaluationNotFoundError,
     FilingNotFoundError,
 )
+from app.utils.text import AUDITOR_WORDING, POINTER, is_heading, is_table_or_index
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,45 @@ NON_SUSTAINABILITY_PATTERNS: List[Tuple[re.Pattern, str]] = [
     ),
     # Information security, which is reported in its own section and isn't an ESG claim here
     (re.compile(r"\b(?:cyber\s?-?\s?ecurity|cybersecurity|cyber|malware|ransomware|data\s+breach(?:es)?)\b", re.I), "cybersecurity"),
+    # Accounting and trading results that only mention staff, sustainability or inclusion in passing
+    (
+        re.compile(
+            r"\b(?:operating\s+(?:income|expenses?)|staff\s+costs?|interest\s+(?:earned|income)|(?:as\s+a|to|the)\s+going\s+concern|ifrs\s+\d+|"
+            r"debt\s+sustainability|value\s+added\s+by|(?:gold|leach)\s+recovery|by\s+20[2-5]\d\s+scenario|/bbl|\b(?:iea|nze)\b|oil\s+demand|\bfvoci\b|segment\s+(?:analysis|reporting)|capital\s+adequacy|"
+            r"entitled\s+to\s+purchase\s+shares|minimum\s+of\s+\w+\s+years\s+of\s+service|constructive\s+control\s+environment|"
+            r"inclusion\s+(?:into|in\s+the\s+(?:current|mine|resource)))",
+            re.I,
+        ),
+        "accounting_or_trading",
+    ),
+    (AUDITOR_WORDING, "auditor_wording"),
+    # Thanks, welcomes and descriptions of a person
+    (
+        re.compile(
+            r"\b(?:i|we)\s+(?:would\s+(?:also\s+)?like\s+to\s+|wish\s+to\s+|also\s+)?(?:thank|congratulate|express|extend)\b|"
+            r"\bto\s+(?:thank|congratulate)\b|\bit\s+is\s+(?:both\s+)?an?\s+(?:great\s+)?(?:privilege|pleasure|honou?r)\b|"
+            r"\b(?:he|she)\b(?!\s+(?:added|said|noted|explained))|\b(?:is|are|was|were)\s+proud\s+of\s+(?:what|the\s+commitment)\b",
+            re.I,
+        ),
+        "thanks_or_biography",
+    ),
+    # Awards say what someone else thought, not what was done
+    (
+        re.compile(
+            r"\b(?:received|receiving|won|winning|earned|earning|awarded|honou?red|emerged|conferred)\b.{0,120}\b(?:awards?|accolades?|recognitions?|prize)\b|"
+            r"\b(?:awards?|accolades?)\b.{0,80}\b(?:received|won|underscore|reflect|recogni[sz]e)",
+            re.I,
+        ),
+        "award",
+    ),
+    # What a committee's job is, rather than what was done
+    (
+        re.compile(
+            r"^(?:degree\s+of|reviewing|review\s+(?:the|arrangements|of)|monitoring\s+the)\b|\b(?:is|are|was)\s+responsible\s+for\s+(?:monitoring|overseeing|reviewing|assessing)\b",
+            re.I,
+        ),
+        "committee_duties",
+    ),
     # Warnings and conditions: "If we fail to...", "may not always comply", "violations occur"
     (
         re.compile(
@@ -139,6 +179,12 @@ class LLMService:
         ordinary legal proceedings, dividend policy, routine financial accounting,
         or non-ESG disclosures.
         """
+        if is_table_or_index(claim.claim_text):
+            return False, "table_or_index"
+        if is_heading(claim.claim_text):
+            return False, "heading"
+        if POINTER.search(re.sub(r"\([^)]*\)", " ", claim.claim_text)):
+            return False, "pointer"
         for pattern, reason in NON_SUSTAINABILITY_PATTERNS:
             if pattern.search(claim.claim_text):
                 return False, reason
@@ -238,7 +284,7 @@ class LLMService:
                 confidence=EvaluationConfidence.HIGH,
                 reasoning=(
                     f"[Rule-Based Evaluation] The document reports conflicting data regarding this claim "
-                    f"in section {top_contra.section_title}. The disclosed figures or statements indicate a material divergence."
+                    f"in section {top_contra.section_title}. The figures or statements do not match."
                 ),
                 caveats=["Conflicting disclosure identified in the document."],
                 referenced_evidence=[ref],
