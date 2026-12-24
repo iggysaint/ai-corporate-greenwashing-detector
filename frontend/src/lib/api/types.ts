@@ -132,6 +132,8 @@ export interface MarketDocument {
 export interface GseCompanyListResponse {
   /** True when the live listing service was down and the API used its saved list */
   saved_list: boolean;
+  /** Tickers with at least one checked report ready to assess */
+  with_reports: string[];
   companies: GseCompany[];
   total_count: number;
   market: MarketId;

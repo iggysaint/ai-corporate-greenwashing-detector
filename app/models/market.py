@@ -126,6 +126,9 @@ class GSECompanyListResponse(BaseModel):
     companies: List[GSECompany] = Field(..., description="List of GSE-listed companies")
     total_count: int = Field(..., description="Total number of companies")
     saved_list: bool = Field(False, description="True when the live listing service was unavailable and a saved list is shown")
+    with_reports: List[str] = Field(
+        default_factory=list, description="Tickers that have at least one checked report ready to assess"
+    )
     market: MarketIdentifier = Field(
         default=MarketIdentifier.GH_GSE,
         description="Market identifier",

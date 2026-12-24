@@ -234,7 +234,7 @@ def safe_download_document(
         for _ in range(MAX_REDIRECTS + 1):
             response = client.send(_pinned_request(client, current_url), stream=True)
             try:
-                if response.is_redirect:
+                if response.has_redirect_location:
                     current_url = validate_url_format(urljoin(current_url, response.headers["location"]))
                     continue
 

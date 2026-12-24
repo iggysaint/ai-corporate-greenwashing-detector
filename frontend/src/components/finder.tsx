@@ -22,12 +22,14 @@ export function Finder() {
   const ghana = market === "gh_gse";
   const list = useApiQuery(ghana ? "gse-companies" : null, (signal) => api.gseCompanies({ signal }));
 
+  // `?? []` because the site and the API deploy separately, so the API can briefly be a version behind
+  const ready = useMemo(() => new Set(list.data?.with_reports ?? []), [list.data]);
   const matches = useMemo(() => {
     const needle = text.trim().toLowerCase();
     return [...(list.data?.companies ?? [])]
       .filter((c) => !needle || c.ticker.toLowerCase().includes(needle) || c.company_name.toLowerCase().includes(needle))
-      .sort((a, b) => a.company_name.localeCompare(b.company_name));
-  }, [list.data, text]);
+      .sort((a, b) => Number(ready.has(b.ticker)) - Number(ready.has(a.ticker)) || a.company_name.localeCompare(b.company_name));
+  }, [list.data, text, ready]);
 
   function open(raw: string) {
     const result = validateTicker(raw, market);
@@ -106,13 +108,21 @@ export function Finder() {
               {matches.map((c) => (
                 <li key={c.ticker} className="border-b border-desk-deep last:border-0">
                   <Link href={companyHref("gh_gse", c.ticker)} className="flex justify-between gap-4 px-2 py-2.5 hover:bg-desk focus-visible:-outline-offset-2">
-                    <span className="font-semibold">{c.company_name}</span>
+                    <span>
+                      <span className="block font-semibold">{c.company_name}</span>
+                      {ready.size > 0 && !ready.has(c.ticker) ? <span className="block text-sm text-ink-soft">No report on file, needs a link</span> : null}
+                    </span>
                     {c.company_name !== c.ticker ? <span className="text-ink-soft">{c.ticker}</span> : null}
                   </Link>
                 </li>
               ))}
             </ul>
           )}
+          {ready.size > 0 ? (
+            <p className="mt-2 text-sm text-ink-soft">
+              {ready.size} of {list.data?.companies.length} companies have a report ready to assess. They&apos;re listed first.
+            </p>
+          ) : null}
           {list.data?.saved_list ? (
             <p className="mt-2 text-sm text-ink-soft">The live company list isn&apos;t available, so this is a saved list. It may miss recent listings.</p>
           ) : null}
