@@ -2,7 +2,7 @@ import type { ClaimScoreDetail } from "@/lib/api/types";
 import { formatScore, plural, VERDICT } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** Score bands from methodology 1.4.0. They don't overlap, so position alone tells you the verdict. */
+/** Score bands from methodology 1.5.0. They don't overlap, so position alone tells you the verdict. */
 const BANDS = [
   { from: 15, to: 35, label: "Not shown" },
   { from: 50, to: 70, label: "Partly backed" },

@@ -1,6 +1,6 @@
 # ESG Integrity Score Methodology
 
-**Methodology Version:** `1.4.0`  
+**Methodology Version:** `1.5.0`  
 **Audience:** Business analysts, sustainability researchers, investors, regulators, and corporate disclosure reviewers (no programming background required)
 
 ---
@@ -26,7 +26,7 @@ Every API response carries an explicit scope disclaimer. The ESG Integrity Score
 2. **A measure of total environmental or social impact.** It evaluates *disclosure integrity*, not physical emissions, labour outcomes, or ecological footprint on the ground.
 3. **Proof that a company is or is not greenwashing.** "Greenwashing" is a legal and regulatory determination involving intent and external facts. An `unsubstantiated` finding means retrieved disclosures did not establish the claim—it does **not** prove the claim is false. Conversely, a high score only reflects consistency within available disclosures.
 4. **A substitute for independent third-party ESG audits or assurance.**
-5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.4.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
+5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.5.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
 6. **Financial or investment advice.**
 
 ---
@@ -232,7 +232,7 @@ The scoring engine applies **identical base scores, quality bands, pillar weight
 1. **Single-Filing / Document Scope:** Currently scores claims evaluated within the analysed SEC Form 10-K/10-K/A or ingested GSE annual/sustainability report. External news, satellite monitoring, or third-party databases are out of scope in Phase 8.
 2. **Rule-Based Evaluation Only:** Phase 6 evaluations use deterministic keyword heuristics rather than semantic comprehension (no paid AI provider is used). Subtle nuances in long PDF sustainability tables may be marked `unsubstantiated`.
 3. **In-Memory History:** No database persistence is implemented in Phase 8; score history clears on server restart.
-4. **No External Validation:** Methodology `1.4.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
+4. **No External Validation:** Methodology `1.5.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
 
 ---
 
@@ -244,6 +244,16 @@ Methodology changes follow **Semantic Versioning** (`MAJOR.MINOR.PATCH`):
 - **`PATCH`** (e.g. `1.0.1`): Bug fixes, wording refinements, or non-material edge-case fixes.
 
 History entries store `(document_identifier, methodology_version)`, ensuring scores from different methodology versions are distinguishable.
+
+### Changes in 1.5.0
+
+The score bands, adjustments and weights are unchanged. The change is in how US annual reports (Form 10-K) are read. Reports from Ghana-listed companies are read page by page and are not affected. **Re-run US results from earlier versions before comparing them.**
+
+- **Every section is read.** A mention such as "refer to Item 1A. Risk Factors on page 21" could be taken for the start of that section, and the text before it was then lost or mislabelled. Of 16 filings checked, ExxonMobil, Chevron, ConocoPhillips, Occidental and Walmart lost most or all of their business section.
+- **If a heading can't be recognised, the text is still read**, as an opening section.
+- **A financial section printed after the last items is labelled as what it is.** JPMorgan Chase's management discussion was treated as an exhibit list and skipped.
+- **Risk warnings are recognised as such in more filings**, so they are no longer read as claims.
+- **Laws "that aim to" do something, and membership or other income, are not claims.**
 
 ### Changes in 1.4.0
 

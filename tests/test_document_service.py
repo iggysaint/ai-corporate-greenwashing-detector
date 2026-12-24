@@ -287,3 +287,70 @@ def test_document_service_in_memory_caching() -> None:
     service.clear_cache()
     service.process_document(filing=MOCK_FILING)
     assert calls == 2
+
+
+# 5. Real 10-K layouts that made whole sections disappear
+CONTENTS = "\n".join(
+    f"Item {code}. | {title} | {page}" for page, (code, title) in enumerate([
+        ("1", "Business"), ("1A", "Risk Factors"), ("1B", "Unresolved Staff Comments"), ("2", "Properties"),
+        ("3", "Legal Proceedings"), ("7", "Management’s Discussion and Analysis"), ("8", "Financial Statements"),
+    ], 1)
+)
+PADDING = "The company runs its business in many places and describes it here. " * 60
+BODY = {
+    "item_1": "ITEM 1. BUSINESS\nWe planted 4,500 trees.",
+    "item_1a": "Table of Contents\n\nItem 1A. Ris\nk Factors\nPrices may fall.",
+    "item_1b": "ITEM 1B. | UNRESOLVED STAFF COMMENTS\n\nNone.",
+    "item_2": "ITEM 2.\nProperties.\nWe own offices.",
+    "item_3": "Item 3. Legal Proceedings\nNone.",
+    "item_7": "Item 7. Management’s Discussion and Analysis of Financial Condition\nSales rose.",
+    "item_8": "Item 8. Financial Statements and Supplementary Data\nAccounts.",
+}
+
+
+def _filing(**changes) -> str:
+    return "\n\n".join([CONTENTS, *(f"{text}\n{PADDING}" for text in {**BODY, **changes}.values())])
+
+
+@pytest.mark.parametrize("mention", [
+    "Refer to\nItem 1A. Risk Factors\non pages 21 through 24 for more.",
+    "These are listed under\n\nItem 1. Business\n. More follows.",
+    "This is described in \"\nItem 1A. Risk Factors\n,\" which should be read as well.",
+    "see “\nItem 1A\n. Risk Factors: Operational and Other Factors",
+    "43\nItem 1A. Risk Factors (Continued)\nPrices may fall.",
+])
+def test_a_mention_of_a_section_does_not_start_it(mention: str) -> None:
+    text = _filing(item_7=f"{BODY['item_7']}\n{PADDING}\n{mention}")
+    sections = {s.section_id: s for s in DocumentService().detect_sections(text)}
+    assert list(sections) == list(BODY)
+    assert "4,500 trees" in sections["item_1"].text
+    assert mention.split("\n")[0] in sections["item_7"].text
+    assert sections["item_1a"].section_type == "risk_factors"
+
+
+def test_combined_items_are_one_section() -> None:
+    text = _filing(item_1="ITEMS 1 AND 2. BUSINESS AND PROPERTIES\nWe planted 4,500 trees.", item_2="More text.")
+    sections = {s.section_id: s for s in DocumentService().detect_sections(text)}
+    assert "4,500 trees" in sections["item_1"].text
+    assert "item_2" not in sections
+
+
+def test_text_before_the_first_heading_found_is_kept() -> None:
+    text = _filing(item_1="OUR COMPANY AND WHAT IT DOES\nWe planted 4,500 trees.")
+    first = DocumentService().detect_sections(text)[0]
+    assert (first.section_id, "4,500 trees" in first.text) == ("opening", True)
+
+
+def test_a_financial_section_after_the_last_item_is_labelled() -> None:
+    late = (
+        "Item 15. Exhibits\nList.\n\nManagement’s Discussion and Analysis\nEmissions fell.\n" + PADDING * 5
+        + "\nReport of Independent Registered Public Accounting Firm\nAccounts.\n" + PADDING * 5
+    )
+    sections = DocumentService().detect_sections(_filing(item_15=late))
+    assert [s.section_id for s in sections[-3:]] == ["item_15", "item_7", "item_8"]
+    assert "Emissions fell" in sections[-2].text
+
+
+def test_hidden_xbrl_data_is_not_read() -> None:
+    html = "<html><body><ix:header><ix:hidden>0000034088 false 2025 FY</ix:hidden></ix:header><p>Visible text.</p></body></html>"
+    assert DocumentService().clean_and_normalize_html(html)[0] == "Visible text."

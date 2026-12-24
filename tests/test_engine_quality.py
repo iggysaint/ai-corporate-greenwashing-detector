@@ -384,6 +384,7 @@ def test_print_marks_are_not_part_of_the_claim():
     "Similarly, discussion of future plans to reduce emissions is dependent on future market factors, such as policy.",
     "Total energy supplied from wind and solar is expected to increase rapidly, growing nearly 350 percent from 2024 to 2050.",
     "Accordingly, parties to the Paris Agreement have set targets to reduce emissions by 2030.",
+    "National legislation and regulations that aim to reduce GHG emissions are in various stages of adoption.",
     "Our ability to execute on our plans to reduce our GHG emissions is subject to a number of risks and uncertainties.",
 ])
 def test_disclaimers_and_forecasts_are_not_claims(text):
