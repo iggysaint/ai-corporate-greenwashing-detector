@@ -292,3 +292,86 @@ def test_counts_with_describing_words_are_figures():
     claim = "The bank expanded its agent network to over 2,200 active outlets, reinforcing its commitment to financial inclusion."
     assert _assess(FILLER, claim, "The agent network grew to over 2,200 outlets from 905.")[claim].assessment == AssessmentCategory.SUPPORTED
     assert _assess(FILLER, claim, "The agent network grew to over 1,900 outlets from 905.")[claim].assessment != AssessmentCategory.SUPPORTED
+
+
+# ── Method 1.3.0: faults found by reading the claims from 42 reports ──
+
+@pytest.mark.parametrize("text", [
+    "Against this backdrop, the government requested assistance from the IMF in July 2023 and a staff-level agreement was reached in December 2023.",
+    "Personnel expenses rose by 15 per cent to GHS 567 million, reflecting annual remuneration adjustments.",
+    "The group recognises termination benefits when it is demonstrably committed to terminating the employment of current employees.",
+    "Compensation paid to key management personnel 21,174,010 15,213,468 Loans and advances disbursed during the year 4,357,743 6,599,887",
+    "Her career is defined by a commitment to inspiring young talent, supporting women in business, and driving change.",
+    "In the first half of 2025, renewable energy generation surpassed fossil fuels in global electricity production for the first time.",
+    "This pipeline gives us confidence in the sustainability and trajectory of the product's growth, which exceeded 20%.",
+    "There was also a 36 percent reduction of crop from the smallholder plantings as 500 hectares were replanted in 2021.",
+    "• Nurturing Communities Not just a tagline, but a Commitment to:",
+])
+def test_text_about_something_else_is_left_out(text):
+    assert text not in _assess(FILLER, text, FILLER)
+
+
+@pytest.mark.parametrize("text", [
+    "• Collecting over 600 tons of plastic waste through the same partnership during the year under review.",
+    "Approximately 2 tons of plastics waste were collected from the beachfront during the exercise.",
+])
+def test_plastic_waste_is_a_topic(text):
+    result = _assess(FILLER, text, FILLER)
+    assert (result[text].category, result[text].claim_type) == ("waste", "achievement")
+
+
+def test_tonnage_needs_the_same_tonnage():
+    claim = "• Collecting over 600 tons of plastic waste through the same partnership during the year under review."
+    assert _assess(FILLER, claim, "The partnership gathered 600 tonnes of plastic waste.")[claim].assessment == AssessmentCategory.SUPPORTED
+    assert _assess(FILLER, claim, "The partnership gathered 400 tonnes of plastic waste.")[claim].assessment != AssessmentCategory.SUPPORTED
+
+
+def test_per_cent_in_words_is_a_figure():
+    claim = "We increased female representation to 35 per cent in 2024."
+    assert _assess(FILLER, claim, "Female representation stood at 35% in 2024.")[claim].assessment == AssessmentCategory.SUPPORTED
+    assert _assess(FILLER, claim, "Female representation stood at 20% in 2024.")[claim].assessment != AssessmentCategory.SUPPORTED
+
+
+@pytest.mark.parametrize("text,kind", [
+    ("Across these efforts, Ecobank planted over 4,500 trees, reinforcing its commitment to environmental sustainability.", "achievement"),
+    ("We have reduced our carbon emissions by 15.8% relative to the 2021 baseline, ahead of our 12.5% target for the same period.", "achievement"),
+    ("We have reduced emissions by 10% and are committed to a 50% cut in carbon emissions by 2030.", "target"),
+    ("This programme reflects our commitment to community development.", "target"),
+])
+def test_a_result_is_not_a_promise(text, kind):
+    assert _assess(FILLER, text, FILLER)[text].claim_type == kind
+
+
+def test_a_section_heading_is_not_part_of_the_claim():
+    body = "The Bank is committed to the socioeconomic development of the community and the country as a whole."
+    assert list(_assess(FILLER, "CORPORATE SOCIAL RESPONSIBILITY REPORT 2024 " + body, FILLER)) == [body]
+
+
+def test_a_company_name_in_capitals_is_not_a_heading():
+    text = "SCANCOM PLC GHANA is committed to the development of the community and the country as a whole."
+    assert text in _assess(FILLER, text, FILLER)
+
+
+def test_the_same_fact_in_other_words_is_counted_once():
+    first = "• Training 100 women waste pickers in Northern Ghana as part of the project in partnership with AppCyclers."
+    again = "AppCyclers in Northern Ghana trained 100 women in plastic waste collection and supported them in selling collected plastics."
+    result = _assess(FILLER, first, FILLER, again)
+    assert list(result) == [first]
+    assert result[first].assessment == AssessmentCategory.SUPPORTED
+
+
+def test_the_same_figure_about_different_things_is_two_claims():
+    first = "We trained 100 women in tailoring at our community centre in Tema."
+    other = "We donated laptops to 100 women studying nursing at universities near every rural community."
+    assert len(_assess(FILLER, first, FILLER, other)) == 2
+
+
+def test_a_heading_can_name_the_topic_of_a_result():
+    body = "Dannex Ayrton Starwin Plc, in the year under review, contributed a total of GHS 54,076 to various institutions."
+    result = _assess(FILLER, "CORPORATE SOCIAL RESPONSIBILITY AND CODE OF ETHICS " + body, FILLER)
+    assert result[body].category == "community"
+
+
+def test_print_marks_are_not_part_of_the_claim():
+    body = "We are committed to projects that benefit the community and the country as a whole."
+    assert list(_assess(FILLER, "ANNUAL REPORT 2024 MUST USE.indd 28 06/02/2025 4:13 PM " + body, FILLER)) == [body]

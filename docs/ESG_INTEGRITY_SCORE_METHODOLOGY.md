@@ -1,6 +1,6 @@
 # ESG Integrity Score Methodology
 
-**Methodology Version:** `1.2.0`  
+**Methodology Version:** `1.3.0`  
 **Audience:** Business analysts, sustainability researchers, investors, regulators, and corporate disclosure reviewers (no programming background required)
 
 ---
@@ -26,7 +26,7 @@ Every API response carries an explicit scope disclaimer. The ESG Integrity Score
 2. **A measure of total environmental or social impact.** It evaluates *disclosure integrity*, not physical emissions, labour outcomes, or ecological footprint on the ground.
 3. **Proof that a company is or is not greenwashing.** "Greenwashing" is a legal and regulatory determination involving intent and external facts. An `unsubstantiated` finding means retrieved disclosures did not establish the claim—it does **not** prove the claim is false. Conversely, a high score only reflects consistency within available disclosures.
 4. **A substitute for independent third-party ESG audits or assurance.**
-5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.2.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
+5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.3.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
 6. **Financial or investment advice.**
 
 ---
@@ -232,7 +232,7 @@ The scoring engine applies **identical base scores, quality bands, pillar weight
 1. **Single-Filing / Document Scope:** Currently scores claims evaluated within the analysed SEC Form 10-K/10-K/A or ingested GSE annual/sustainability report. External news, satellite monitoring, or third-party databases are out of scope in Phase 8.
 2. **Rule-Based Evaluation Only:** Phase 6 evaluations use deterministic keyword heuristics rather than semantic comprehension (no paid AI provider is used). Subtle nuances in long PDF sustainability tables may be marked `unsubstantiated`.
 3. **In-Memory History:** No database persistence is implemented in Phase 8; score history clears on server restart.
-4. **No External Validation:** Methodology `1.2.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
+4. **No External Validation:** Methodology `1.3.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
 
 ---
 
@@ -244,6 +244,18 @@ Methodology changes follow **Semantic Versioning** (`MAJOR.MINOR.PATCH`):
 - **`PATCH`** (e.g. `1.0.1`): Bug fixes, wording refinements, or non-material edge-case fixes.
 
 History entries store `(document_identifier, methodology_version)`, ensuring scores from different methodology versions are distinguishable.
+
+### Changes in 1.3.0
+
+The score bands, adjustments and weights are unchanged. The changes come from reading the claims and proof found in 42 saved reports from Ghana-listed companies. Most scores move by 0 to 3 points and the largest change is 7. **Results from `1.2.0` are not comparable and should be re-run.** This is a review by the developer, not an accuracy measurement.
+
+- **Plastic waste and waste collection are topics**, and tonnages written as "tons" or "tonnes" are figures that need the same tonnage confirmed.
+- **"Per cent" in words is read like "%"**, so those claims need their figure confirmed too.
+- **A result is not a promise.** "Planted 4,500 trees, reinforcing our commitment to..." and "down 15.8%, ahead of our 12.5% target for..." are achievements. They were judged as commitments before.
+- **The same figure about the same thing, in other words, is one claim.** The second mention still counts as evidence for the first.
+- **A heading in capitals or a print shop's page mark is not part of the claim or of its proof.** If a result doesn't name its topic, the heading above it can.
+- **More text is no longer a claim:** IMF "staff-level agreements", personnel expenses, termination benefits, customer credit risk, crop yields, worldwide electricity figures, the "sustainability" of a product's growth, table rows with amounts side by side, directors' career histories, and headings that only introduce a list.
+- **Verdict wording is more careful.** It says that no other passage was found, not that the document contains none.
 
 ### Changes in 1.2.0
 

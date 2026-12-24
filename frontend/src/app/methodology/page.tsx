@@ -6,7 +6,7 @@ import { VERDICT, VERDICTS } from "@/lib/format";
 export const metadata: Metadata = { title: "How the score works" };
 
 /*
- * Plain-language version of docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md (methodology 1.2.0). Change both together.
+ * Plain-language version of docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md (methodology 1.3.0). Change both together.
  */
 
 const BAND: Record<AssessmentCategory, [string, string]> = {
@@ -103,7 +103,7 @@ export default function MethodologyPage() {
       <h1 className="text-3xl font-bold sm:text-4xl">How the score works</h1>
       <p className="mt-4 max-w-[62ch] text-lg">
         Substantia follows fixed, published rules. The same document always gives the same score, and every result shows the claims, passages and
-        weights behind it. This page describes method version 1.2.0.
+        weights behind it. This page describes method version 1.3.0.
       </p>
       <div className="mt-12 grid gap-12 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <nav aria-label="On this page">
@@ -133,7 +133,10 @@ export default function MethodologyPage() {
           <Section id="claims" title="Judging a claim">
             <p>
               A claim is never evidence for itself. Its own sentence, and near-copies of it elsewhere in the report, are set aside before the search
-              begins. Saying something twice doesn&apos;t prove it.
+              begins. Saying something twice doesn&apos;t prove it, and the same fact told again in other words counts as one claim.
+            </p>
+            <p>
+              &ldquo;We planted 4,500 trees, reinforcing our commitment to nature&rdquo; is judged as a result, not as a promise.
             </p>
             <p>
               A claim with a figure needs that figure confirmed in a sentence about the same thing. A claim without one needs a passage that adds

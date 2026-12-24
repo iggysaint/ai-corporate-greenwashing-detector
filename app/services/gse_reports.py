@@ -345,6 +345,16 @@ KNOWN_PUBLIC_REPORTS: Dict[str, List[Dict[str, str]]] = {
             "format": "pdf",
         },
     ],
+    "CPC": [
+        {
+            # One report for two years: the year ended September 2022 and the one before
+            "title": "Cocoa Processing Company 2021 and 2022 Annual Report",
+            "source_type": "annual_report",
+            "reporting_period": "2022",
+            "source_url": "https://agm.goldentreeghana.com/downloads/CPC-Annual-Report-2022.pdf",
+            "format": "pdf",
+        },
+    ],
     "UNIL": [
         {
             "title": "Unilever Ghana 2025 Annual Report",

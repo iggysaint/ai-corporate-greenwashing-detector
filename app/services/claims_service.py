@@ -22,7 +22,7 @@ from app.services.sec_service import SECService, get_sec_service
 from app.utils.cache import BoundedCache
 from app.utils.config import Settings, get_settings
 from app.utils.exceptions import ClaimNotFoundError
-from app.utils.text import is_same_statement, split_sentences
+from app.utils.text import is_same_fact, is_same_statement, split_sentences
 
 logger = logging.getLogger(__name__)
 
@@ -79,9 +79,21 @@ ACHIEVEMENT_PATTERNS = [
         re.I,
     ),
     # A result stated as a figure: "were 15.8% lower than", "fell by 12%", "a 30% reduction"
-    re.compile(r"\b\d+(?:\.\d+)?\s?%\s+(?:lower|higher|less|more|reduction|decrease|increase|improvement)\b", re.I),
+    re.compile(r"\b\d+(?:\.\d+)?\s?(?:%|per\s?cent)\s+(?:lower|higher|less|more|reduction|decrease|increase|improvement)\b", re.I),
     re.compile(r"\b(?:fell|dropped|declined|rose|grew)\s+(?:by\s+)?(?:to\s+)?\d", re.I),
+    # Results listed as bullets or in the passive: "Collecting over 600 tons", "2 tons of plastic were collected"
+    re.compile(
+        r"^\W*(?:training|collecting|planting|recycling|donating|distributing)\s+(?:(?:over|about|nearly|almost|more\s+than|approximately|some)\s+)?\d"
+        r"|\bcollect(?:ed|ing)\b[^.;]{0,40}?\d|\btons?\b[^.;]{0,40}\b(?:were|was)\s+(?:collected|recycled|removed)\b", re.I
+    ),
 ]
+
+# "Planted 4,500 trees, reinforcing our commitment to..." and "ahead of our 12.5% target for..." describe a result, not a promise
+COMMITMENT_AS_COMMENT = re.compile(
+    r"\b(?:reinforc|demonstrat|reflect|underscor|underlin|highlight|show|signal|strengthen|reaffirm|advanc|emphasi[sz])\w*\s+(?:[\w’'-]+\s+){0,5}(?:commitments?|goals?|targets?)\s+(?:to|of|for)\b"
+    r"|\b(?:in\s+line\s+with|aligned\s+with|in|ahead\s+of|against|above|below|exceeding|beyond)\s+(?:our|its|the|a)\s+(?:[\w.%’'-]+\s+){0,4}(?:commitments?|goals?|targets?)\s+(?:to|of|for)\b",
+    re.I,
+)
 
 # Patterns indicating operational current state performance
 CURRENT_STATE_PATTERNS = [
@@ -116,7 +128,7 @@ CATEGORY_MATCHERS = [
     ("carbon", re.compile(r"\b(?:carbon\s+neutral|carbon\s+emissions|carbon\s+footprint|decarboni[sz]ation|net[- ]zero)\b", re.I)),
     ("emissions", re.compile(r"\b(?:emissions|air\s+emissions)\b", re.I)),
     ("water", re.compile(r"\b(?:water\s+consumption|water\s+usage|water\s+withdrawal|water\s+efficiency|water\s+discharge|water\s+stewardship|water\s+recycling|water\s+use|potable\s+water|clean\s+water|water\s+quality)\b", re.I)),
-    ("waste", re.compile(r"\b(?:waste\s+diversion|zero\s+waste|landfill|hazardous\s+waste|waste\s+reduction|e-waste|electronic\s+waste)\b", re.I)),
+    ("waste", re.compile(r"\b(?:plastics?\s+(?:waste|pollution)|waste\s+(?:collection|pickers?|management|recycling|segregation)|waste\s+diversion|zero\s+waste|landfill|hazardous\s+waste|waste\s+reduction|e-waste|electronic\s+waste)\b", re.I)),
     ("recycling", re.compile(r"\b(?:recycling|recycled\s+content|recycled\s+materials|recyclable)\b", re.I)),
     ("circular_economy", re.compile(r"\b(?:circular\s+economy|closed[- ]loop|refurbishment)\b", re.I)),
     ("energy", re.compile(r"\b(?:energy\s+efficiency|energy\s+consumption|energy\s+conservation)\b", re.I)),
@@ -194,7 +206,17 @@ class ClaimsService:
         if any(p.search(sentence) for p in POLICY_PATTERNS):
             return ClaimType.POLICY
 
-        # 2. Target / Commitment
+        # 2. A result with a figure, where a commitment is only mentioned as a comment on it
+        if COMMITMENT_AS_COMMENT.search(sentence):
+            result = COMMITMENT_AS_COMMENT.sub(" ", sentence)
+            if (
+                not any(p.search(result) for p in TARGET_PATTERNS)
+                and any(p.search(result) for p in ACHIEVEMENT_PATTERNS)
+                and re.search(r"\d", self.extract_quantitative_target(result)[0] or "")
+            ):
+                return ClaimType.ACHIEVEMENT
+
+        # Target / Commitment
         if any(p.search(sentence) for p in TARGET_PATTERNS):
             return ClaimType.TARGET
 
@@ -262,7 +284,7 @@ class ClaimsService:
         # 3. Quantitative Target Value & Unit
         # Percentage match (no \b after % since % is non-word char)
         # The figure reached, not the limit it is compared with: "met the 30% minimum, giving 50%", "target of 40% to achieve 41%"
-        pct_matches = list(re.finditer(r"\b(\d+(?:\.\d+)?%)(?!\w)", sentence))
+        pct_matches = list(re.finditer(r"\b(\d+(?:\.\d+)?)\s?(?:%|per\s?cent)(?!\w)", sentence, re.I))
         reached = [
             m for m in pct_matches
             if not re.match(r"\s+(?:minimum|requirement|threshold|target|goal)\b", sentence[m.end():], re.I)
@@ -270,12 +292,12 @@ class ClaimsService:
         ]
         pct_match = next(iter(reached or pct_matches), None)
         if pct_match:
-            target_value = pct_match.group(1)
+            target_value = f"{pct_match.group(1)}%"
             unit = "percent"
         else:
             # Volume / Energy / Metric tons
             qty_match = re.search(
-                r"\b(\d+(?:,\d+)*(?:\.\d+)?\s*(?:metric\s+tons?|tonnes?|mwh|gwh|mw|gallons?|liters?))\b",
+                r"\b(\d+(?:,\d+)*(?:\.\d+)?\s*(?:million\s+)?(?:metric\s+tons?|tons?|tonnes?|mwh|gwh|mw|gallons?|liters?))\b",
                 sentence,
                 re.I,
             )
@@ -369,7 +391,11 @@ class ClaimsService:
                 # Split paragraph into sentences
                 sentences = split_sentences(para_clean)
 
+                heading = ""
                 for sentence in sentences:
+                    if sentence.isupper():
+                        heading = sentence
+                        continue
                     if len(sentence) < 25:
                         continue
 
@@ -384,6 +410,9 @@ class ClaimsService:
 
                     # Identify category and parent pillar
                     category, cat_group = self.match_category(sentence)
+                    if not category and heading and claim_type == ClaimType.ACHIEVEMENT:
+                        # "CORPORATE SOCIAL RESPONSIBILITY We contributed GHS 54,076": only the heading names the topic
+                        category, cat_group = self.match_category(re.split(r"\s+AND\s+|:", heading)[0])
                     if not category or not cat_group:
                         continue
 
@@ -409,7 +438,12 @@ class ClaimsService:
                     if existing_idx is None:
                         # The same statement printed again, with small differences or cut short, is one claim
                         existing_idx = next(
-                            (i for i, c in enumerate(extracted_claims) if is_same_statement(c.claim_text, sentence)), None
+                            (
+                                i for i, c in enumerate(extracted_claims)
+                                if is_same_statement(c.claim_text, sentence)
+                                or (category == c.category and unit == c.unit and is_same_fact(c.claim_text, c.target_value, sentence, target_val))
+                            ),
+                            None,
                         )
                     if existing_idx is not None:
                         # Existing claim found: record additional source reference

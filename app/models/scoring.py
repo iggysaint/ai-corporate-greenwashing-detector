@@ -216,7 +216,7 @@ class ESGIntegrityScoreResponse(BaseModel):
     )
 
     # Metadata & Governance
-    methodology_version: str = Field("1.2.0", description="Version of the scoring methodology used")
+    methodology_version: str = Field("1.3.0", description="Version of the scoring methodology used")
     assessment_timestamp: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat(),
         description="UTC timestamp of the assessment",

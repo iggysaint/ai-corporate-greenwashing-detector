@@ -210,6 +210,10 @@ def _figure_matches(claim: Claim, passage: str) -> bool:
     # Not inside a longer number: "90,000 students" is not confirmed by "390,000 students"
     # A count needs only its number, because the words around it vary; the caller checks the subject
     wanted = _NUMBER.match(value).group(0).rstrip(",") if claim.unit == "count" else value
+    if claim.unit == "metric_tons":
+        # "600 tons" and "600 tonnes" are the same figure
+        amount = re.escape(re.sub(r"\s*(?:metric\s+)?tonn?e?s?$", "", value))
+        return bool(re.search(r"(?<![\d.,])" + amount + r"\s*(?:metric\s+)?tonn?e?s?\b", passage.lower()))
     if re.search(r"(?<![\d.,])" + re.escape(wanted) + r"(?![\w%]|[.,]\d)", passage.lower()):
         return True
     if "%" not in value:
@@ -429,7 +433,7 @@ def _extract_claim_concepts(claim: Claim) -> Tuple[List[str], List[str]]:
 
 def _extract_percentage(text: str) -> Optional[float]:
     """Extract a numeric percentage value from text, or None."""
-    m = re.search(r"\b(\d+(?:\.\d+)?)\s*(?:%|percent)\b", text, re.I)
+    m = re.search(r"\b(\d+(?:\.\d+)?)\s*(?:%|per\s?cent\b)", text, re.I)
     if not m:
         m = re.search(r"\b(\d+(?:\.\d+)?)\s*%", text)
     if m:

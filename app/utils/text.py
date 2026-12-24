@@ -3,7 +3,7 @@
 import re
 import statistics
 from functools import lru_cache
-from typing import FrozenSet, List, Tuple
+from typing import FrozenSet, List, Optional, Tuple
 
 # A sentence ends at . ! or ? followed by space and a capital, digit, quote or bullet. A digit before the full
 # stop must still end the sentence ("...in 2024. We aim..."): decimals such as 12.4 never contain a space.
@@ -39,7 +39,15 @@ POINTER = re.compile(
     r"\bsee\s+(?:page|note|section|appendix)\b|\bp\d{1,3}\s+(?:to|and|-|–)\s+\d{1,3}\b", re.I
 )
 
+# The file name and time a print shop leaves at the edge of a page: "ANNUAL REPORT 2024.indd 28 06/02/2025 4:13 PM"
+_PRINT_MARK = re.compile(r"^.{0,90}\.indd\s+\d+\s+\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}(?:\s*[AP]M)?\s*", re.I)
+# At least three words in capitals, then a normal sentence. A company name in capitals is followed by a small letter.
+_HEADING_PREFIX = re.compile(
+    r"^((?:[A-Z][A-Z&’'()/-]+[,:]?\s+)(?:(?:[A-Z][A-Z&’'()/-]*|\d{1,6}|&|[-–—])[,:]?\s+){1,14}[A-Z\d][A-Z\d&’'()/-]*[,:.]?)\s+(?=[A-Z][a-z]+\s+[a-zA-Z])"
+)
+
 PASSAGE_CHARS = 480
+_COMMON = set("with that this from have been their they them were which through dur year over more than report company plc ghana part".split())
 
 
 def split_sentences(text: str) -> List[str]:
@@ -60,7 +68,9 @@ def _sentences(text: str) -> Tuple[str, ...]:
         sentences.append(text[start:match.end()].strip())
         start = match.end()
     sentences.append(text[start:].strip())
-    return tuple(s for s in sentences if s)
+    # "CORPORATE GOVERNANCE REPORT 2024 The Bank is..." is a heading printed above a sentence
+    parts = (p for s in sentences for p in (_HEADING_PREFIX.sub(r"\1\n", _PRINT_MARK.sub("", s), count=1).split("\n")))
+    return tuple(p.strip() for p in parts if p.strip())
 
 
 def rebuild_paragraphs(page_text: str) -> str:
@@ -117,12 +127,29 @@ def is_same_statement(a: str, b: str) -> bool:
     return shared / len(fa | fb) >= 0.8 or (shorter >= 10 and shared / shorter >= 0.95)
 
 
+def is_same_fact(a: str, a_figure: Optional[str], b: str, b_figure: Optional[str]) -> bool:
+    """True when two sentences report the same figure about the same thing in different words."""
+    if not a_figure or not b_figure or not re.search(r"\d", a_figure):
+        return False
+    number_a, number_b = (re.search(r"[\d,.]*\d", f) for f in (a_figure, b_figure))
+    if not number_b or number_a.group(0) != number_b.group(0):
+        return False
+    wa, wb = ({_stem(w) for w in re.findall(r"[a-z]{4,}", t.lower())} - _COMMON for t in (a, b))
+    return len(wa & wb) >= 4 and len(wa & wb) >= 0.4 * min(len(wa), len(wb))
+
+
+def _stem(word: str) -> str:
+    return re.sub(r"(?:ing|ed|s)$", "", word)
+
+
 def is_heading(text: str) -> bool:
     """A title or caption: short, no closing punctuation and nothing that reads as a verb.
 
     List items and results ("30% less water") are often written without a full stop, so they are not titles.
     """
     clean = text.strip()
+    if clean.endswith(":") and not _VERB.search(clean):
+        return True  # "A commitment to:" introduces a list without saying anything
     if _BULLET.match(clean) or re.search(r"\d\s?%|^Achieved\b", clean):
         return False
     if len(clean.split()) <= 5 and not _VERB.search(clean):
@@ -136,6 +163,8 @@ def is_table_or_index(text: str) -> bool:
     numbers = sum(1 for w in words if re.match(r"^[~(>$]*\d", w))
     if len(_INDEX_CODE.findall(text)) >= 2 or len(re.findall(r"\b[Aa]chieved\s+[-–—]", text)) >= 2:
         return True
+    if re.search(r"\b\d{1,3}(?:,\d{3})+\s+\d{1,3}(?:,\d{3})+\b|(?:\b\d[\d,.]*\s+){4}\d", text):
+        return True  # two amounts side by side are table columns
     is_sentence = bool(re.search(r"[.!?][\"'”’)]?$", text.strip()) and _VERB.search(text))
     share = numbers / max(len(words), 1)
     return not is_sentence and ((len(words) >= 10 and share >= 0.3) or (len(words) >= 25 and share >= 0.2))

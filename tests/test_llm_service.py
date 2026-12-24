@@ -211,7 +211,7 @@ def test_evaluation_unsubstantiated_achievement_without_proof() -> None:
     assert evaluation.assessment == AssessmentCategory.UNSUBSTANTIATED
     assert evaluation.assessment != AssessmentCategory.INSUFFICIENT_EVIDENCE
     assert evaluation.evaluation_mode == EvaluationMode.RULE_BASED
-    assert "lacks measurable achievement" in evaluation.caveats[0].lower()
+    assert "no other passage was found" in evaluation.caveats[0].lower()
 
 
 # 6. Target Language Cannot Prove Historical Achievement Realization
