@@ -2,7 +2,8 @@
 
 import re
 import statistics
-from typing import List
+from functools import lru_cache
+from typing import FrozenSet, List, Tuple
 
 # A sentence ends at . ! or ? followed by space and a capital, digit, quote or bullet. A digit before the full
 # stop must still end the sentence ("...in 2024. We aim..."): decimals such as 12.4 never contain a space.
@@ -15,12 +16,40 @@ _ABBREVIATION = re.compile(
 )
 _BULLET = re.compile(r"^\s*(?:[•●▪◦‣■–]|\(?[a-z0-9]{1,2}[.)])\s+")
 _WORD = re.compile(r"[a-z0-9%.]+")
+_VERB = re.compile(
+    r"\b(?:is|are|was|were|be|been|has|have|had|will|must|aims?|commits?|supports?|provides?|maintains?|grew|rose|fell|cut|"
+    r"makes?|made|spent|paid|gave|began|built|(?!based|related|limited|continued|extended|detailed|combined)[a-z]{2,}ed)\b"
+)
+_INDEX_CODE = re.compile(r"\b(?:GRI\s+\d+|SASB\s+[A-Z]|\d{1,3}-\d{1,2}(?=\s+[A-Z]))")
+
+# The auditor's standard statement about its own ethics rules. It appears in every annual report and says nothing
+# about the company, yet it mentions a "code of ethics".
+AUDITOR_WORDING = re.compile(
+    r"\bcode\s+of\s+ethics\s+for\s+professional\s+accountants\b|\bethics\s+standards\s+board\s+for\s+accountants\b|"
+    r"\bother\s+ethical\s+responsibilities\b|\bwe\s+are\s+independent\s+of\s+the\b", re.I
+)
+# Descriptions of a director's career
+BIOGRAPHY = re.compile(
+    r"\b(?:he|she)\s+(?:is|was|has|had|holds?|served|joined|worked|started)\b|\byears[’']?\s+(?:of\s+)?(?:\w+\s+){0,2}experience\b|"
+    r"\b(?:chartered\s+accountant|mba|bachelor|master[’']?s\s+degree)\b", re.I
+)
+# Sentences that only say where something else is written
+POINTER = re.compile(
+    r"\b(?:can|may)\s+be\s+(?:found|accessed|viewed)\s+(?:in|on|at)\b|\b(?:further|more)\s+(?:details?|information)\s+(?:is|are|can|about|on)\b|"
+    r"\bsee\s+(?:page|note|section|appendix)\b|\bp\d{1,3}\s+(?:to|and|-|–)\s+\d{1,3}\b", re.I
+)
 
 PASSAGE_CHARS = 480
 
 
 def split_sentences(text: str) -> List[str]:
     """Split running text into sentences, collapsing internal line breaks."""
+    return list(_sentences(text))
+
+
+@lru_cache(maxsize=8192)
+def _sentences(text: str) -> Tuple[str, ...]:
+    # Every claim is compared with every paragraph, so the same text is split many times
     text = re.sub(r"\s+", " ", text).strip()
     sentences: List[str] = []
     start = 0
@@ -31,7 +60,7 @@ def split_sentences(text: str) -> List[str]:
         sentences.append(text[start:match.end()].strip())
         start = match.end()
     sentences.append(text[start:].strip())
-    return [s for s in sentences if s]
+    return tuple(s for s in sentences if s)
 
 
 def rebuild_paragraphs(page_text: str) -> str:
@@ -74,16 +103,42 @@ def rebuild_paragraphs(page_text: str) -> str:
     return "\n\n".join(re.sub(r"\s+", " ", p).strip() for p in paragraphs)
 
 
-def _fingerprint(text: str) -> set:
-    return {w.strip(".") for w in _WORD.findall(text.lower())} - {""}
+@lru_cache(maxsize=16384)
+def _fingerprint(text: str) -> FrozenSet[str]:
+    return frozenset(w.strip(".") for w in _WORD.findall(text.lower())) - {""}
 
 
 def is_same_statement(a: str, b: str) -> bool:
-    """True when two sentences are the same statement, allowing for trivial differences in wording."""
+    """True when two sentences are the same statement, allowing for small differences or one being cut short."""
     fa, fb = _fingerprint(a), _fingerprint(b)
     if not fa or not fb:
         return False
-    return len(fa & fb) / len(fa | fb) >= 0.8
+    shared, shorter = len(fa & fb), min(len(fa), len(fb))
+    return shared / len(fa | fb) >= 0.8 or (shorter >= 10 and shared / shorter >= 0.95)
+
+
+def is_heading(text: str) -> bool:
+    """A title or caption: short, no closing punctuation and nothing that reads as a verb.
+
+    List items and results ("30% less water") are often written without a full stop, so they are not titles.
+    """
+    clean = text.strip()
+    if _BULLET.match(clean) or re.search(r"\d\s?%|^Achieved\b", clean):
+        return False
+    if len(clean.split()) <= 5 and not _VERB.search(clean):
+        return True  # the tail of a broken sentence
+    return len(clean.split()) <= 14 and not re.search(r"[.!?][\"'”’)]?$", clean) and not _VERB.search(clean)
+
+
+def is_table_or_index(text: str) -> bool:
+    """A flattened table row or a reporting-standard index, whose numbers have lost their labels."""
+    words = text.split()
+    numbers = sum(1 for w in words if re.match(r"^[~(>$]*\d", w))
+    if len(_INDEX_CODE.findall(text)) >= 2 or len(re.findall(r"\b[Aa]chieved\s+[-–—]", text)) >= 2:
+        return True
+    is_sentence = bool(re.search(r"[.!?][\"'”’)]?$", text.strip()) and _VERB.search(text))
+    share = numbers / max(len(words), 1)
+    return not is_sentence and ((len(words) >= 10 and share >= 0.3) or (len(words) >= 25 and share >= 0.2))
 
 
 def trim_to_terms(passage: str, terms: List[str]) -> str:

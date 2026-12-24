@@ -1,6 +1,6 @@
 # ESG Integrity Score Methodology
 
-**Methodology Version:** `1.1.0`  
+**Methodology Version:** `1.2.0`  
 **Audience:** Business analysts, sustainability researchers, investors, regulators, and corporate disclosure reviewers (no programming background required)
 
 ---
@@ -26,7 +26,7 @@ Every API response carries an explicit scope disclaimer. The ESG Integrity Score
 2. **A measure of total environmental or social impact.** It evaluates *disclosure integrity*, not physical emissions, labour outcomes, or ecological footprint on the ground.
 3. **Proof that a company is or is not greenwashing.** "Greenwashing" is a legal and regulatory determination involving intent and external facts. An `unsubstantiated` finding means retrieved disclosures did not establish the claim—it does **not** prove the claim is false. Conversely, a high score only reflects consistency within available disclosures.
 4. **A substitute for independent third-party ESG audits or assurance.**
-5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.1.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
+5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.2.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
 6. **Financial or investment advice.**
 
 ---
@@ -232,7 +232,7 @@ The scoring engine applies **identical base scores, quality bands, pillar weight
 1. **Single-Filing / Document Scope:** Currently scores claims evaluated within the analysed SEC Form 10-K/10-K/A or ingested GSE annual/sustainability report. External news, satellite monitoring, or third-party databases are out of scope in Phase 8.
 2. **Rule-Based Evaluation Only:** Phase 6 evaluations use deterministic keyword heuristics rather than semantic comprehension (no paid AI provider is used). Subtle nuances in long PDF sustainability tables may be marked `unsubstantiated`.
 3. **In-Memory History:** No database persistence is implemented in Phase 8; score history clears on server restart.
-4. **No External Validation:** Methodology `1.1.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
+4. **No External Validation:** Methodology `1.2.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
 
 ---
 
@@ -240,10 +240,26 @@ The scoring engine applies **identical base scores, quality bands, pillar weight
 
 Methodology changes follow **Semantic Versioning** (`MAJOR.MINOR.PATCH`):
 - **`MAJOR`** (e.g. `2.0.0`): Breaking changes to band definitions, score scale, or pillar formula.
-- **`MINOR`** (e.g. `1.1.0`): Additions of new sector profiles or backward-compatible breakdown fields.
+- **`MINOR`** (e.g. `1.1.0`): Changes to what counts as a claim or as evidence, new sector profiles, or backward-compatible breakdown fields.
 - **`PATCH`** (e.g. `1.0.1`): Bug fixes, wording refinements, or non-material edge-case fixes.
 
 History entries store `(document_identifier, methodology_version)`, ensuring scores from different methodology versions are distinguishable.
+
+### Changes in 1.2.0
+
+The score bands, adjustments and weights are unchanged. The rules for what counts as a claim and as proof are stricter, so most scores are lower. **Results from `1.1.0` are not comparable and should be re-run.** The rules were checked by reading the verdicts for 25 saved annual reports from Ghana-listed companies and 4 US filings. That is a review by the developer, not an accuracy measurement.
+
+- **One general statement can't back another.** A claim without a figure is `supported` only by a passage on the same subject that gives a concrete amount, count or percentage. Years, dates, page and section numbers, and the numbers of goals or standards don't count as amounts.
+- **An equal number must be about the same thing.** The claim's figure has to appear in a sentence that shares its subject. "Female representation of 35%" is no longer backed by "occupancy rose from 35%", and "90,000 students" is no longer matched inside "390,000 students". A figure in brackets for another year, such as "(2023: 41.6%)", is ignored.
+- **More counts are read as figures**, such as "2,200 agent outlets" or "52,000 rural women", so they need that number confirmed.
+- **The figure reached is the one checked.** In "the 30% minimum had been achieved, giving 50%", the claim is 50%.
+- **A net-zero or carbon-neutral claim** is confirmed only for the same year. Restating a dated target still counts as confirming that the target exists, not that it will be met.
+- **A policy claim needs a sign that the policy is used**, such as training, signing, reporting, review or publication. Naming it again isn't enough, and one named policy can't back another.
+- **Some text can no longer be evidence:** titles, contents lists, flattened tables, reporting-standard indexes, cross-references, directors' career histories and the auditor's own independence statement. A passage about a breach of a rule or a fine is treated as a caveat, not as support.
+- **Some text is no longer a claim:** the same items, plus thanks and welcomes, awards, committee duties, and accounting or trading results that only mention staff or sustainability in passing.
+- **A statement printed twice**, with small differences or cut short, is one claim.
+- **Clashing figures for women are reported.** Two different shares for the same group (workforce or board) in the same year, more than 1 point apart, make both claims `inconsistent`. Targets, sub-groups such as managers or new hires, and sentences with several shares are left alone. The two figures may use different definitions, so read both passages.
+- **Different measures don't conflict**, such as hazardous waste and waste to landfill.
 
 ### Changes in 1.1.0
 

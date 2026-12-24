@@ -195,3 +195,100 @@ def test_sharing_only_the_topic_is_not_support():
     claim = "We are committed to building an inclusive culture that supports the growth of our employees."
     result = _assess(FILLER, claim, "Payments to tax authorities for employees were settled in cash and employees were notified in 2024.")
     assert result[claim].assessment != AssessmentCategory.SUPPORTED
+
+
+# ── Method 1.2.0: what counts as a claim, and what counts as proof ──
+
+@pytest.mark.parametrize("text", [
+    "Corporate social responsibility and code of ethics",
+    "Corporate Social Responsibility activities and extract of the Code of Conduct can be found in Appendix 2 and Appendix 3 respectively.",
+    "We are independent of the Group in accordance with the International Code of Ethics for Professional Accountants.",
+    "GRI 410-1: Security personnel trained in human rights policies GRI 411-1: Incidents involving 12 communities supported",
+    "The project office received the Excellence Award in Diversity and Inclusion, showing our commitment to inclusion.",
+    "I would like to thank our employees for their commitment to the company.",
+    "It is responsible for monitoring the implementation of the company's Code of Ethics and community programmes.",
+    "Staff costs increased by 49% as we provided 200 employees with a salary increment.",
+])
+def test_text_that_only_looks_like_a_claim_is_left_out(text):
+    assert text not in _assess(FILLER, text, FILLER)
+
+
+@pytest.mark.parametrize("text", [
+    "In 2024, we spent $20.56m (2023: $18.84m) and donated 40 computers to community investment projects.",
+    "We aim to protect biodiversity and to restore mined land (see page 40).",
+])
+def test_real_claims_with_figures_or_references_are_kept(text):
+    assert text in _assess(FILLER, text, FILLER)
+
+
+@pytest.mark.parametrize("claim,passage", [
+    # a slogan is not proof of a slogan
+    ("Our commitment to community development and education remains unwavering.",
+     "We are committed to community development, education and lasting partnerships."),
+    # the same number about something else
+    ("We increased female representation to 35% in 2024.", "Occupancy at Advantage Place increased from 35% in 2019 to 87% in 2024."),
+    # part of a larger number
+    ("Our school project reached 90,000 students through recycling lessons.", "The school project has reached 390,000 students through recycling lessons."),
+    # last year's figure in brackets
+    ("We achieved 41.6% female representation in the workforce in 2024.", "Female representation in the workforce was higher in 2024 (2023: 41.6%)."),
+    # another policy
+    ("We maintain a whistleblowing policy for all directors and staff.", "The conflict of interest policy is reviewed annually by directors and staff."),
+    # a breach is not proof of compliance
+    ("We are committed to restoring capital and ensuring full regulatory compliance.",
+     "The bank must restore capital to 10% because of a breach of section 102 on regulatory compliance and capital."),
+    # a director's career
+    ("We are committed to a sound enterprise risk management culture and control.",
+     "The officer has 16 years of experience in enterprise risk management culture and control."),
+])
+def test_weak_proof_is_rejected(claim, passage):
+    assert _assess(FILLER, claim, passage)[claim].assessment not in (AssessmentCategory.SUPPORTED, AssessmentCategory.PARTIALLY_SUPPORTED)
+
+
+def test_a_commitment_is_backed_by_a_concrete_amount():
+    claim = "We are committed to supporting education, sanitation and healthcare in every community."
+    result = _assess(FILLER, claim, "During the year, education, sanitation and healthcare projects worth GHS 3 million reached the community.")
+    assert result[claim].assessment == AssessmentCategory.SUPPORTED
+
+
+def test_the_figure_reached_is_checked_not_the_minimum():
+    claim = "The 30% minimum for women on the Board was achieved, giving a 50% female representation of the Board."
+    assert _assess(FILLER, claim, "Localisation of 30% was achieved.")[claim].assessment != AssessmentCategory.SUPPORTED
+    assert _assess(FILLER, claim, "Female representation on the Board stood at 50%.")[claim].assessment == AssessmentCategory.SUPPORTED
+
+
+def test_two_different_shares_of_women_for_the_same_year_clash():
+    first = "As of 2024, women make up 41.55% of our total workforce."
+    second = ("In advancing our goal to increase the representation of women in the workforce, we implemented targeted "
+              "programmes that helped us to achieve a representation of 42.8% women in 2024 (2023: 41.6%).")
+    result = _assess(FILLER, first, FILLER, second)
+    assert result[first].assessment == result[second].assessment == AssessmentCategory.INCONSISTENT
+
+
+@pytest.mark.parametrize("other", [
+    "Women made up 38% of the workforce in 2023.",  # another year
+    "Women made up 50% of the Board in 2024.",  # another group
+    "Women made up 29% of managers in the workforce in 2024.",  # part of the workforce
+    "Our target is for women to be 50% of the workforce in 2024.",  # a target
+    "Women were 41.6% of the workforce in 2024.",  # rounding
+])
+def test_other_shares_of_women_do_not_clash(other):
+    claim = "As of 2024, women make up 41.55% of our total workforce."
+    assert _assess(FILLER, claim, other)[claim].assessment != AssessmentCategory.INCONSISTENT
+
+
+def test_different_kinds_of_waste_do_not_clash():
+    claim = "We achieved a 43% reduction in waste to landfill in 2024."
+    result = _assess(FILLER, claim, "Total hazardous waste was reduced by 17% in 2024.")
+    assert result[claim].assessment != AssessmentCategory.INCONSISTENT
+
+
+def test_a_statement_cut_short_is_one_claim():
+    full = "In total 191 students have also benefited from the scheme to the tune of GHS 2 million and the scholarship was expanded."
+    short = "In total 191 students have also benefited from the scheme to the tune of GHS 2 million and the scholarship"
+    assert len(_assess(FILLER, full, FILLER, short)) == 1
+
+
+def test_counts_with_describing_words_are_figures():
+    claim = "The bank expanded its agent network to over 2,200 active outlets, reinforcing its commitment to financial inclusion."
+    assert _assess(FILLER, claim, "The agent network grew to over 2,200 outlets from 905.")[claim].assessment == AssessmentCategory.SUPPORTED
+    assert _assess(FILLER, claim, "The agent network grew to over 1,900 outlets from 905.")[claim].assessment != AssessmentCategory.SUPPORTED
