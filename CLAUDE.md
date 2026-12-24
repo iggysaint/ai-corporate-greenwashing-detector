@@ -52,10 +52,12 @@ Run locally, each in its own terminal from the repository root:
   - A claim is never evidence for itself or a near-copy of itself.
   - A claim with a figure needs a matching figure; percentages must be comparable before they conflict.
   - One general statement never backs another: without a figure in the claim, the passage needs a concrete amount.
+  - Disclaimers, world forecasts and other bodies' goals (`DISCLAIMER` in `app/utils/text.py`) are neither claims nor evidence. A company's doubt
+    about its own goal is not a claim, but stays available as a caveat.
   - Titles, tables of contents, flattened tables, career histories and the auditor's own statement are neither claims nor evidence.
   - Document identity includes the source URL. Results from user-submitted links are never shared through the cache or history.
   - Split text with `app/utils/text.py`. GSE PDFs become one section per page (`page_12`), so evidence cites pages.
-- **Method 1.3.0:** `docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md`. Any rule change needs a version bump, a "Changes in" entry there, and
+- **Method 1.4.0:** `docs/ESG_INTEGRITY_SCORE_METHODOLOGY.md`. Any rule change needs a version bump, a "Changes in" entry there, and
   matching text in `frontend/src/app/methodology/page.tsx`. No overall score below 3 checkable claims or 50% evidence coverage.
   Confidence never exceeds medium.
 - **State** is in memory in one process: run one worker.
@@ -71,7 +73,7 @@ See `frontend/README.md` for pages and design rules, and `frontend/AGENTS.md` be
 
 ## Open items
 
-- Scores from versions before method 1.3.0 are not comparable.
+- Scores from versions before method 1.4.0 are not comparable.
 - Accuracy has not been measured against human reviewers.
 - `app/services/gse_reports.py` has checked reports for 27 of 29 Ghana companies. Missing: ALW and GCB (MarketScreener refuses the app and AfricanFinancials uses a captcha). `gse.com.gh`,
   `unileverghana.com` and `gcbbank.com.gh` refuse the app; don't disguise it to get round that. Access Bank's own site sends an incomplete

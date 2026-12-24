@@ -39,6 +39,33 @@ POINTER = re.compile(
     r"\bsee\s+(?:page|note|section|appendix)\b|\bp\d{1,3}\s+(?:to|and|-|–)\s+\d{1,3}\b", re.I
 )
 
+# Sentences that hedge, forecast the world, or describe other people's goals. They use the words of a commitment
+# ("net zero by 2050") without the company promising or reporting anything, so they are neither claims nor evidence.
+# A company's own doubt about its own goal is not matched here: as evidence it is a useful caveat.
+_WORLD = (
+    r"(?:(?:the\s+)?world[’']s\s+(?:energy|electricity|population)|(?:global|worldwide|world)\s+(?:energy|electricity|emissions|demand|population|renewables?)|"
+    r"total\s+(?:energy|renewable\s+energy|renewables)|energy\s+(?:demand|use\s+in\s+developed))"
+)
+_FORECAST = r"(?:is|are)\s+(?:expected|projected|forecast|anticipated)\s+to\s+(?:be|increase|grow|rise|reach|exceed|decline|fall|account)"
+DISCLAIMER = re.compile(
+    r"\bactual\s+(?:future\s+)?(?:results|outcomes|performance)\b[^.]*?\b(?:differ|vary|depend)|\bactual\s+future\s+results\b|"
+    # "future plans to reduce emissions ... are dependent on future market factors"
+    r"\b(?:discussion\s+of|future\s+plans|statements)\b[^.]*\b(?:is|are)\s+(?:dependent|contingent|subject)\s+(?:up)?(?:on|to)\s+"
+    r"(?:[a-z]+\s+){0,5}(?:risks?|uncertaint(?:y|ies)|assumptions|market\s+factors|factors)\b|"
+    # "the Outlook does not project ... to meet net zero by 2050"
+    r"\b(?:outlook|scenarios?|projections?|forecasts?|estimates?)\s+(?:does|do|did)\s+not\s+(?:attempt\s+to\s+|seek\s+to\s+|necessarily\s+)?"
+    r"(?:project|predict|reflect|represent|assume|forecast|include)\b|"
+    r"\bnot\s+(?:yet|currently)\s+on\s+(?:a|the)\s+(?:path|pathway|track)\s+to\b|"
+    # what is expected of the world, unless "we" or "our" shows it is about the company
+    rf"^(?!.*\b(?:we|our|us|corporation|company|project)\b)(?=.*\b{_WORLD}\b).*\b{_FORECAST}|"
+    # "Africa contributes less than 3% of global CO2 emissions"
+    r"^(?!.*\b(?:we|our|us|corporation|company|group)\b).*\d\s?(?:%|per\s?cent)\s+of\s+global\s+(?:[a-z0-9]+\s+){0,2}emissions|"
+    r"\baverage\s+global\s+temperatures?\s+(?:reached|rose|exceeded)\b|"
+    # goals set by governments, regulators and treaties
+    r"^\W*(?:(?:accordingly|additionally|further(?:more)?|in\s+addition),?\s+)?(?:the\s+)?(?:parties\s+to\s+the\s+paris|paris\s+agreement\b|agreement\s+reached\s+in\s+paris|"
+    r"(?:u\.?s\.?\s+)?epa\b|eu\s+ets\b|white\s+house\b)", re.I
+)
+
 # The file name and time a print shop leaves at the edge of a page: "ANNUAL REPORT 2024.indd 28 06/02/2025 4:13 PM"
 _PRINT_MARK = re.compile(r"^.{0,90}\.indd\s+\d+\s+\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}(?:\s*[AP]M)?\s*", re.I)
 # At least three words in capitals, then a normal sentence. A company name in capitals is followed by a small letter.
@@ -181,12 +208,12 @@ def evidence_passages(paragraph: str, claim_text: str) -> List[str]:
     """Cut a paragraph into short passages, leaving out the claim itself.
 
     A statement can't be evidence for itself. Without this rule every claim would be "supported" by its own
-    sentence, or by the same sentence repeated elsewhere in the report.
+    sentence, or by the same sentence repeated elsewhere in the report. Disclaimers are left out in the same way.
     """
     passages: List[str] = []
     current: List[str] = []
     for sentence in split_sentences(paragraph):
-        if is_same_statement(sentence, claim_text):
+        if is_same_statement(sentence, claim_text) or DISCLAIMER.search(sentence):
             if current:
                 passages.append(" ".join(current))
             current = []
