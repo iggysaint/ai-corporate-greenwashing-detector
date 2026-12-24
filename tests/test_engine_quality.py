@@ -410,3 +410,34 @@ def test_only_the_disclaimer_is_cut_from_a_paragraph():
     fact = "We cut carbon emissions by 15% in 2024."
     text = f"{fact} The Outlook does not project net zero by 2050."
     assert evidence_passages(text, "Another statement about something else entirely.") == [fact]
+
+
+# ── Method 1.6.0: government rules ──
+@pytest.mark.parametrize("text", [
+    "In December 2025, the EU Commission set a legally-binding target of 90% reduction in net GHG emissions for 2040.",
+    "For example, in 2024, Brazil introduced its MOVER Program, which aims to significantly reduce carbon emissions from cars.",
+    "The state of North Carolina passed HB951, which directed a plan with a target of a 70% reduction in carbon emissions by 2030.",
+    "The emissions limits, which are currently in place in China, are approximately 30% lower than the EU limits.",
+    "The National Environmental Policy Act, which requires federal agencies to consider environmental policy in permits, applies.",
+    "We have audited the internal control of the company, its code of conduct and the board of directors as of 2025.",
+])
+def test_government_rules_are_not_company_claims(text):
+    assert not _assess(FILLER, text)
+
+
+@pytest.mark.parametrize("text", [
+    "The European Union requires lower emissions, and we aim to reduce our carbon emissions by 30% by 2030.",
+    "MTN Ghana introduced a programme that aims to reduce carbon emissions at 200 sites.",
+    "We are committed to working with governments to reduce carbon emissions in our communities.",
+    "The government of Ghana benefits from the bank's commitment to regulatory compliance within the country.",
+])
+def test_company_claims_that_mention_governments_are_kept(text):
+    assert text in _assess(FILLER, text)
+
+
+@pytest.mark.parametrize("text", [
+    "The EPA issued a notice of violation to the company over water discharge at its plant.",
+    "In 2024, the EPA fined the company $2 million for emissions above the permitted limit.",
+])
+def test_a_regulators_action_against_the_company_stays_visible(text):
+    assert evidence_passages(text, "Another statement about something else entirely.") == [text]
