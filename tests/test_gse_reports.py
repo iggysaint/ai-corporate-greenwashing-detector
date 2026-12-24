@@ -8,7 +8,7 @@ from app.services.gse_directory import SAVED_COMPANIES
 from app.services.gse_reports import KNOWN_PUBLIC_REPORTS
 from app.services.gse_service import GSEService
 from app.utils.exceptions import SSRFSecurityError
-from app.utils.security import validate_url_format
+from app.utils.security import DOWNLOAD_HEADERS, validate_url_format
 
 ENTRIES = [(t, e) for t, entries in KNOWN_PUBLIC_REPORTS.items() for e in entries]
 
@@ -72,3 +72,9 @@ def test_unexpected_download_failure_is_reported_without_detail(offline):
 def test_unsafe_target_is_still_refused(offline):
     with pytest.raises(SSRFSecurityError):
         _failing(offline, SSRFSecurityError("internal"))
+
+
+def test_downloads_identify_the_app_plainly():
+    # Some company sites drop browser-style names, and the app must never pose as a browser
+    assert DOWNLOAD_HEADERS["User-Agent"].startswith("Substantia/")
+    assert "Mozilla" not in DOWNLOAD_HEADERS["User-Agent"]

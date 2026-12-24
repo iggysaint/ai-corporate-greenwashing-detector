@@ -60,7 +60,8 @@ ALLOWED_CONTENT_TYPE_PREFIXES = (
 
 
 DOWNLOAD_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; Substantia/1.0; document retrieval)",
+    # A plain name, not a browser-style one: agricbank.com and clydestone.com drop "Mozilla/5.0 (compatible; ...)"
+    "User-Agent": "Substantia/1.0 (document retrieval)",
     "Accept": "application/pdf,text/html,application/xhtml+xml,text/plain,*/*;q=0.8",
 }
 
