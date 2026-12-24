@@ -76,6 +76,8 @@ See `frontend/README.md` for pages and design rules, and `frontend/AGENTS.md` be
 - `app/services/gse_reports.py` has checked reports for 27 of 29 Ghana companies. Missing: ALW and GCB (MarketScreener refuses the app and AfricanFinancials uses a captcha). `gse.com.gh`,
   `unileverghana.com` and `gcbbank.com.gh` refuse the app; don't disguise it to get round that. Access Bank's own site sends an incomplete
   certificate chain; never turn off certificate checks.
+- When a new holding company takes over a US ticker, the SEC doesn't link it to the old registrant. Add the pair to `PREDECESSOR_CIKS` in
+  `sec_service.py` only after confirming it in the Form 8-K12B.
 - UNIL and ACCESS are scans: `scan_text` entries read once by `scripts/read_scan.py` into `app/scans/`, used only when the download's SHA-256
   matches, and labelled in the app (`scanned`). Compare every quoted figure with the page images before adding another, and again after
   any rule change that alters what is quoted from them.

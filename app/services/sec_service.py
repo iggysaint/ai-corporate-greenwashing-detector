@@ -27,6 +27,13 @@ TICKER_REGEX = re.compile(r"^[A-Z0-9.\-]{1,10}$")
 
 ANNUAL_FORM_TYPES = ("10-K", "10-K/A")
 
+# A new holding company takes over the ticker but has no annual report until its first year ends. The SEC's data
+# doesn't link it to the old registrant, so each pair is confirmed by hand from the Form 8-K12B and listed here.
+# Used only while the new registrant has no annual report of its own.
+PREDECESSOR_CIKS = {
+    "0002115436": "0000034088",  # ExxonMobil Holdings Corp, successor to Exxon Mobil Corporation on 1 July 2026
+}
+
 
 def normalize_and_validate_ticker(ticker: str) -> str:
     """Normalize and validate a stock ticker symbol.
@@ -184,6 +191,8 @@ class SECService:
             CompanyNotFoundError: If ticker cannot be resolved in SEC records.
         """
         mapping = self.load_ticker_mapping()
+        if ticker not in mapping and "." in ticker:
+            ticker = ticker.replace(".", "-")  # share classes: usually written BRK.B, listed by the SEC as BRK-B
         if ticker in mapping:
             entry = mapping[ticker]
             return entry["cik"], entry["company_name"]
@@ -261,8 +270,32 @@ class SECService:
             CompanyFilingsResponse containing company info and list of SECFiling models.
         """
         company = self.get_company_by_ticker(ticker)
-        submissions = self.get_company_submissions(company.cik)
+        matched_filings = self._annual_filings(company.cik, form_types)
 
+        predecessor = PREDECESSOR_CIKS.get(company.cik)
+        if not matched_filings and predecessor:
+            name = self.get_company_submissions(predecessor).get("name")
+            matched_filings = [
+                f.model_copy(update={"predecessor_cik": predecessor, "predecessor_name": name})
+                for f in self._annual_filings(predecessor, form_types)
+            ]
+
+        logger.info(
+            "Discovered %d relevant annual filings (%s) for %s",
+            len(matched_filings),
+            ", ".join(form_types),
+            company.ticker,
+        )
+
+        return CompanyFilingsResponse(
+            company=company,
+            filings=matched_filings,
+            total_count=len(matched_filings),
+        )
+
+    def _annual_filings(self, cik: str, form_types: Tuple[str, ...]) -> List[SECFiling]:
+        """The filings of the given types that one registrant submitted."""
+        submissions = self.get_company_submissions(cik)
         filings_block = submissions.get("filings", {})
         recent = filings_block.get("recent", {})
 
@@ -273,7 +306,7 @@ class SECService:
         primary_docs = recent.get("primaryDocument", [])
 
         if not isinstance(forms, list) or not isinstance(accessions, list):
-            raise SECServiceError(f"Malformed filing metadata array received for {company.ticker}.")
+            raise SECServiceError(f"Malformed filing metadata array received for CIK {cik}.")
 
         matched_filings: List[SECFiling] = []
         n_items = min(len(forms), len(accessions), len(filing_dates), len(primary_docs))
@@ -293,7 +326,7 @@ class SECService:
             primary_document = str(primary_docs[i]).strip()
 
             if not accession_number or not primary_document or not filing_date:
-                logger.warning("Skipping incomplete filing entry at index %d for %s", i, company.ticker)
+                logger.warning("Skipping incomplete filing entry at index %d for CIK %s", i, cik)
                 continue
 
             # Determine fiscal year from report date or filing date
@@ -310,25 +343,13 @@ class SECService:
                 report_date=report_date,
                 accession_number=accession_number,
                 primary_document=primary_document,
-                filing_url=self.build_filing_url(company.cik, accession_number, primary_document),
-                filing_index_url=self.build_filing_index_url(company.cik, accession_number),
+                filing_url=self.build_filing_url(cik, accession_number, primary_document),
+                filing_index_url=self.build_filing_index_url(cik, accession_number),
                 fiscal_year=fiscal_year,
                 is_amendment=is_amendment,
             )
             matched_filings.append(filing)
-
-        logger.info(
-            "Discovered %d relevant annual filings (%s) for %s",
-            len(matched_filings),
-            ", ".join(form_types),
-            company.ticker,
-        )
-
-        return CompanyFilingsResponse(
-            company=company,
-            filings=matched_filings,
-            total_count=len(matched_filings),
-        )
+        return matched_filings
 
     def get_latest_annual_filing(self, ticker: str) -> CompanyLatestFilingResponse:
         """Select the latest suitable annual filing (10-K or 10-K/A) for a company.

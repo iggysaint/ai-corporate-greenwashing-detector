@@ -17,6 +17,8 @@ class SECFiling(BaseModel):
     filing_index_url: Optional[str] = Field(None, description="HTTPS link to the SEC filing folder index")
     fiscal_year: Optional[int] = Field(None, description="Fiscal year extracted from the filing/report date")
     is_amendment: bool = Field(False, description="Indicates whether this filing is an amendment (e.g., 10-K/A)")
+    predecessor_cik: Optional[str] = Field(None, description="CIK of the earlier registrant that filed it, when a holding company replaced it")
+    predecessor_name: Optional[str] = Field(None, description="Name of that earlier registrant")
 
     model_config = ConfigDict(
         str_strip_whitespace=True,

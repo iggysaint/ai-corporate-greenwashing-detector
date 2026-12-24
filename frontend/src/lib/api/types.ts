@@ -74,6 +74,9 @@ export interface SecFiling {
   filing_index_url: string | null;
   fiscal_year: number | null;
   is_amendment: boolean;
+  /** The earlier registrant that filed it, when a holding company has replaced it. */
+  predecessor_cik?: string | null;
+  predecessor_name?: string | null;
 }
 
 /** app/models/filing.py::CompanyFilingsResponse */

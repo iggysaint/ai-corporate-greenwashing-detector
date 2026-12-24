@@ -669,3 +669,21 @@ def test_api_gse_score_history(api_service):
     client.get("/api/v1/gse/companies/MTNGH/score")
     data = client.get("/api/v1/gse/companies/MTNGH/score/history").json()
     assert data["market"] == "gh_gse" and data["total_records"] == 1
+
+
+def test_a_predecessors_report_is_named_and_linked_correctly():
+    from unittest.mock import MagicMock
+
+    from app.models.company import Company
+    from app.models.evaluation import CompanyEvaluationResponse, EvaluationSummary
+
+    llm = MagicMock()
+    llm.evaluate_company_filing.return_value = CompanyEvaluationResponse(
+        company=Company(ticker="XOM", company_name="ExxonMobil Holdings Corp", cik="0002115436"),
+        filing_accession_number="0000034088-26-000045", predecessor_cik="0000034088", predecessor_name="EXXON MOBIL CORP",
+        form_type="10-K", filing_date="2026-02-18", report_date="2025-12-31", fiscal_year=2025,
+        summary=EvaluationSummary(total_claims_evaluated=0), evaluations=[], provider_mode="rule_based",
+    )
+    source = ScoringService(llm_service=llm).calculate_company_score("XOM").source
+    assert source.title == "EXXON MOBIL CORP Form 10-K"
+    assert source.url.startswith("https://www.sec.gov/Archives/edgar/data/34088/000003408826000045/")

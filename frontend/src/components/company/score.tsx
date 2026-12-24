@@ -27,7 +27,9 @@ function headline(d: EsgScoreBreakdown): string {
   if (total === 0) return "No sustainability claims were found in this document.";
   const backed = d.claim_scores.filter((c) => c.assessment === "supported" || c.assessment === "partially_supported").length;
   const unchecked = d.claim_scores.filter((c) => c.assessment === "insufficient_evidence").length;
-  const first = `${backed === 0 ? "None" : backed} of the ${plural(total, "claim")} found ${backed === 1 ? "is" : "are"} at least partly backed by other passages in the document.`;
+  const first = total === 1
+    ? `The only claim found is ${backed ? "at least partly" : "not"} backed by other passages in the document.`
+    : `${backed === 0 ? "None" : backed} of the ${plural(total, "claim")} found ${backed === 1 ? "is" : "are"} at least partly backed by other passages in the document.`;
   return unchecked ? `${first} ${unchecked === 1 ? "One has" : `${unchecked} have`} no related evidence at all.` : first;
 }
 
