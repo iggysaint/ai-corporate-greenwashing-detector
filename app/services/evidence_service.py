@@ -162,10 +162,10 @@ _MEASURE = re.compile(
     r"financed|buildings?|offices?|branches|data\s+cent(?:re|er)s?)\b", re.I
 )
 _POLICY_WORD = re.compile(r"\b(?:policy|code\s+of\s+conduct|standard|framework|program|protocol)\b", re.I)
-# Signs that a policy is used, not just named
+# Signs that a policy is used, not just named. Who it "applies to" is not one.
 _POLICY_IN_USE = re.compile(
     r"\b(?:sign(?:s|ed)|train(?:s|ed|ing)|breach(?:es)?|sanctions?|disciplinary|report(?:s|ed)|review(?:s|ed)|published|communicated|"
-    r"made\s+available|appl(?:y|ies)\s+to|set(?:s)?\s+out|require(?:s|d)|recommit|comply|compliance\s+with|hotline|portal|annually|investigat\w+|cases)\b", re.I
+    r"made\s+available|set(?:s)?\s+out|require(?:s|d)|recommit|comply|compliance\s+with|hotline|portal|annually|investigat\w+|cases)\b", re.I
 )
 # Years, dates and references, which are numbers but not evidence of anything
 _NOT_A_FIGURE = re.compile(

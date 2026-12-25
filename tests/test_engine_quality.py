@@ -441,3 +441,33 @@ def test_company_claims_that_mention_governments_are_kept(text):
 ])
 def test_a_regulators_action_against_the_company_stays_visible(text):
     assert evidence_passages(text, "Another statement about something else entirely.") == [text]
+
+
+# ── Method 1.7.0: notices that securities rules require ──
+@pytest.mark.parametrize("text", [
+    "The Code of Ethics is also available free of charge in print to any shareholder by requesting a copy.",
+    "Any amendment to or waiver from the Code of Ethics that applies to executive officers will be posted on the website.",
+    "The finance code of ethics is publicly available on our website at https://example.com/code.",
+    "The information about the board of directors and the Code of Conduct is incorporated by reference to the 2026 Proxy Statement.",
+])
+def test_legal_notices_are_neither_claims_nor_evidence(text):
+    assert not _assess(FILLER, text)
+    assert evidence_passages(text, "Another statement about something else entirely.") == []
+
+
+@pytest.mark.parametrize("text", [
+    "All directors and employees signed the Code of Conduct during the year under review.",
+    "The Code of Conduct has been made available to the Board of Directors and all employees.",
+    "Employees are required on an annual basis to sign the Code of Conduct to reaffirm their commitment.",
+    "The bank has adopted, and posted on its website, a Code of Conduct for all employees.",
+])
+def test_statements_about_using_a_code_are_kept(text):
+    assert text in _assess(FILLER, text)
+
+
+def test_who_a_code_applies_to_does_not_show_it_is_used():
+    claim = "The bank has adopted a Code of Ethics with clear standards of integrity."
+    scope = "The Code of Ethics applies to each director, officer and employee of the bank and its standards of integrity."
+    used = "During 2024, 1,200 employees completed training on the Code of Ethics and its standards of integrity."
+    assert _assess(FILLER, claim, scope)[claim].assessment != AssessmentCategory.SUPPORTED
+    assert _assess(FILLER, claim, used)[claim].assessment == AssessmentCategory.SUPPORTED
