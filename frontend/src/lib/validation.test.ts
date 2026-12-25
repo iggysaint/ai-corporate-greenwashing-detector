@@ -28,6 +28,11 @@ describe("validateReportUrl", () => {
     expect(validateReportUrl("http://localhost/a.pdf").ok).toBe(false);
     expect(validateReportUrl("not a url").ok).toBe(false);
   });
+  it("measures the encoded address, not what was typed", () => {
+    expect(validateReportUrl(`https://example.com/${"a".repeat(2000)}`).ok).toBe(true);
+    expect(validateReportUrl(`https://example.com/${"é".repeat(1000)}`).ok).toBe(false);
+    expect(validateReportUrl("https://example.com/annual report.pdf")).toEqual({ ok: true, value: "https://example.com/annual%20report.pdf" });
+  });
 });
 
 describe("validateReportingPeriod", () => {
@@ -35,6 +40,15 @@ describe("validateReportingPeriod", () => {
     expect(validateReportingPeriod("")).toEqual({ ok: true, value: "" });
     expect(validateReportingPeriod("FY2024").ok).toBe(true);
     expect(validateReportingPeriod("<script>").ok).toBe(false);
+  });
+  it("wants a real year, however it is spaced", () => {
+    expect(validateReportingPeriod(" fy 2024 ")).toEqual({ ok: true, value: "FY2024" });
+    expect(validateReportingPeriod("2023 / 24")).toEqual({ ok: true, value: "2023/24" });
+    expect(validateReportingPeriod("2023-2024").ok).toBe(true);
+    expect(validateReportingPeriod("1999/00").ok).toBe(true);
+    for (const bad of ["123 456 789 012 345 678", "9999", "1", "report", "2020-2024", "1850"]) {
+      expect(validateReportingPeriod(bad).ok, bad).toBe(false);
+    }
   });
 });
 

@@ -18,6 +18,14 @@ describe("saved results", () => {
     ]);
   });
 
+  it("knows a document by its address when its label, and so its id, has changed", () => {
+    const at = (doc: string, url: string) => ({ ...result("TLW", doc), source: { document_id: doc, url } }) as unknown as EsgScoreBreakdown;
+    let list = addResult([], at("old", "https://x.com/a.pdf"), "1");
+    list = addResult(list, at("other", "https://x.com/b.pdf"), "2");
+    list = addResult(list, at("new", "https://x.com/a.pdf"), "3");
+    expect(list.map((r) => r.data.source?.document_id)).toEqual(["new", "other"]);
+  });
+
   it("does not mix markets that share a ticker", () => {
     const list = addResult(addResult([], result("GCB", "a"), "x"), result("GCB", "b", "us_sec"), "y");
     expect(resultsFor(list, "gh_gse", "GCB")).toHaveLength(1);

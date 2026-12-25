@@ -58,10 +58,10 @@ export function SecReport({ filing, saved, busy, onAssess }: { filing: SecFiling
 
 const LINK_TYPES: DocumentSourceType[] = ["annual_report", "sustainability_report", "integrated_report"];
 
-function OwnLink({ busy, onAssess }: { busy: boolean; onAssess: (r: ReportSelection) => void }) {
-  const [url, setUrl] = useState("");
-  const [period, setPeriod] = useState("");
-  const [type, setType] = useState<DocumentSourceType>("annual_report");
+function OwnLink({ draft, busy, onAssess }: { draft: ReportSelection | null; busy: boolean; onAssess: (r: ReportSelection) => void }) {
+  const [url, setUrl] = useState(draft?.sourceUrl ?? "");
+  const [period, setPeriod] = useState(draft?.reportingPeriod ?? "");
+  const [type, setType] = useState<DocumentSourceType>(draft?.sourceType ?? "annual_report");
   const [errors, setErrors] = useState<{ url?: string; period?: string }>({});
 
   return (
@@ -111,10 +111,26 @@ function OwnLink({ busy, onAssess }: { busy: boolean; onAssess: (r: ReportSelect
   );
 }
 
-export function GseReports({ documents, saved, busy, onAssess }: { documents: MarketDocument[]; saved: SavedResult[]; busy: boolean; onAssess: (r: ReportSelection) => void }) {
+export function GseReports({
+  documents,
+  saved,
+  busy,
+  draft,
+  onAssess,
+  onAssessLink,
+}: {
+  documents: MarketDocument[];
+  saved: SavedResult[];
+  busy: boolean;
+  /** The last link the user entered. It is offered again until it has been assessed, so a failed run loses nothing. */
+  draft: ReportSelection | null;
+  onAssess: (r: ReportSelection) => void;
+  onAssessLink: (r: ReportSelection) => void;
+}) {
+  const unread = draft && !saved.some((s) => s.data.source?.url === draft.sourceUrl) ? draft : null;
   const verified = documents.filter((d) => d.source_url);
-  const [open, setOpen] = useState(false);
-  const form = <OwnLink busy={busy} onAssess={onAssess} />;
+  const [open, setOpen] = useState(unread !== null);
+  const form = <OwnLink draft={unread} busy={busy} onAssess={onAssessLink} />;
 
   if (verified.length === 0) {
     return (
