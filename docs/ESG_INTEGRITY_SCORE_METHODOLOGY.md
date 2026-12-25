@@ -245,6 +245,10 @@ Methodology changes follow **Semantic Versioning** (`MAJOR.MINOR.PATCH`):
 
 History entries store `(document_identifier, methodology_version)`, ensuring scores from different methodology versions are distinguishable.
 
+### Warning about few claims
+
+The website warns when a score rests on fewer than 10 scored claims, because a single claim can then change it a lot. It is a display note: it changes no score, and the limit of 10 is a judgement, not a statistical test.
+
 ### Changes in 1.7.0
 
 The score bands, adjustments and weights are unchanged. The change comes from US annual reports, where routine notices about a code of ethics counted as claims and backed each other. It was checked by the developer on 30 US filings, where 13 scores changed, and on 42 saved reports from Ghana-listed companies, where none did. That is not an accuracy measurement. **Re-run US results from `1.6.0` before comparing them.**
