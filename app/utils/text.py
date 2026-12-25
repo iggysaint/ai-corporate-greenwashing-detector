@@ -88,6 +88,20 @@ DISCLAIMER = re.compile(
     r"\bnational\s+targets\s+for\b|\b(?:un|united\s+nations)\b[^.]*\bsets\b[^.]*\bgoals\b))", re.I
 )
 
+# Notices that securities rules require: where a code is published, how waivers are announced, what is filed elsewhere.
+# They say nothing about how the company behaves. "Adopted" or "available to all employees" does, so those are kept.
+_GOVERNANCE_DOCUMENT = (
+    r"\b(?:codes?\s+of\s+(?:\w+\s+){0,3}(?:conduct|ethics|integrity)|(?:governance|board)\s+(?:guidelines|principles)|charters|"
+    r"policies\s+on\s+business\s+conduct|sustainability\s+report(?:s|ing)?)\b"
+)
+LEGAL_NOTICE = re.compile(
+    r"\bincorporated\s+(?:herein\s+)?by\s+reference\b|\brequired\s+to\s+be\s+disclosed\s+by\b|\bitem\s+406\b|"
+    rf"^(?=.*{_GOVERNANCE_DOCUMENT})(?:"
+    r"(?!.*\badopted\b)(?=.*\b(?:available|posted|obtained|cop(?:y|ies)|found|website\s+includes)\b).*(?:\bweb\s?sites?\b|\bwww\.|https?:|\bin\s+print\b|\bfree\s+of\s+charge\b)|"
+    r"(?=.*\b(?:amendments?|waivers?)\b).*\b(?:disclos\w*|post(?:ed)?|approved)\b|"
+    r"(?:the\s+|certain\s+)?(?:other\s+)?information\b.*\b(?:proxy\s+statement|web\s?site)\b)", re.I
+)
+
 # The file name and time a print shop leaves at the edge of a page: "ANNUAL REPORT 2024.indd 28 06/02/2025 4:13 PM"
 _PRINT_MARK = re.compile(r"^.{0,90}\.indd\s+\d+\s+\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}(?:\s*[AP]M)?\s*", re.I)
 # At least three words in capitals, then a normal sentence. A company name in capitals is followed by a small letter.
@@ -228,8 +242,8 @@ def trim_to_terms(passage: str, terms: List[str]) -> str:
 
 @lru_cache(maxsize=8192)
 def is_disclaimer(sentence: str) -> bool:
-    """Whether a sentence is a disclaimer, a forecast or about someone else's goals. Asked again for every claim."""
-    return bool(DISCLAIMER.search(sentence))
+    """Whether a sentence is a disclaimer, a forecast, about someone else's goals or a legal notice. Asked again for every claim."""
+    return bool(DISCLAIMER.search(sentence) or LEGAL_NOTICE.search(sentence))
 
 
 def evidence_passages(paragraph: str, claim_text: str) -> List[str]:

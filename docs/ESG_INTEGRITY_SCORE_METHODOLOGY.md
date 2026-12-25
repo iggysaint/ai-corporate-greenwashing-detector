@@ -1,6 +1,6 @@
 # ESG Integrity Score Methodology
 
-**Methodology Version:** `1.6.0`  
+**Methodology Version:** `1.7.0`  
 **Audience:** Business analysts, sustainability researchers, investors, regulators, and corporate disclosure reviewers (no programming background required)
 
 ---
@@ -26,7 +26,7 @@ Every API response carries an explicit scope disclaimer. The ESG Integrity Score
 2. **A measure of total environmental or social impact.** It evaluates *disclosure integrity*, not physical emissions, labour outcomes, or ecological footprint on the ground.
 3. **Proof that a company is or is not greenwashing.** "Greenwashing" is a legal and regulatory determination involving intent and external facts. An `unsubstantiated` finding means retrieved disclosures did not establish the claim—it does **not** prove the claim is false. Conversely, a high score only reflects consistency within available disclosures.
 4. **A substitute for independent third-party ESG audits or assurance.**
-5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.6.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
+5. **A scientifically validated or externally audited index.** The weighting and banding parameters in Version `1.7.0` are transparent analytical defaults, not empirically calibrated statistical coefficients.
 6. **Financial or investment advice.**
 
 ---
@@ -232,7 +232,7 @@ The scoring engine applies **identical base scores, quality bands, pillar weight
 1. **Single-Filing / Document Scope:** Currently scores claims evaluated within the analysed SEC Form 10-K/10-K/A or ingested GSE annual/sustainability report. External news, satellite monitoring, or third-party databases are out of scope in Phase 8.
 2. **Rule-Based Evaluation Only:** Phase 6 evaluations use deterministic keyword heuristics rather than semantic comprehension (no paid AI provider is used). Subtle nuances in long PDF sustainability tables may be marked `unsubstantiated`.
 3. **In-Memory History:** No database persistence is implemented in Phase 8; score history clears on server restart.
-4. **No External Validation:** Methodology `1.6.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
+4. **No External Validation:** Methodology `1.7.0` defaults have not been statistically calibrated or independently audited against external ESG controversy datasets.
 
 ---
 
@@ -244,6 +244,14 @@ Methodology changes follow **Semantic Versioning** (`MAJOR.MINOR.PATCH`):
 - **`PATCH`** (e.g. `1.0.1`): Bug fixes, wording refinements, or non-material edge-case fixes.
 
 History entries store `(document_identifier, methodology_version)`, ensuring scores from different methodology versions are distinguishable.
+
+### Changes in 1.7.0
+
+The score bands, adjustments and weights are unchanged. The change comes from US annual reports, where routine notices about a code of ethics counted as claims and backed each other. It was checked by the developer on 30 US filings, where 13 scores changed, and on 42 saved reports from Ghana-listed companies, where none did. That is not an accuracy measurement. **Re-run US results from `1.6.0` before comparing them.**
+
+- **A notice that securities rules require is neither a claim nor evidence:** where a code, charter or guideline is published, how amendments and waivers are announced, and what is "incorporated by reference" from another filing.
+- **Who a policy applies to doesn't show that it is used.** "The code applies to all officers" no longer backs a policy claim. Training, signing, reporting and review still do.
+- **Statements about the policy itself are kept**, such as that the company adopted a code, what it requires, or that staff signed it.
 
 ### Changes in 1.6.0
 
