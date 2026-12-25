@@ -56,7 +56,9 @@ function Company({ market, ticker }: { market: MarketId; ticker: string }) {
   const run = runs[runKey(market, ticker)] ?? null;
   const running = run?.status === "running";
   const [choosing, setChoosing] = useState(false);
+  const [draft, setDraft] = useState<ReportSelection | null>(null);
   const tabs = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   const doc = current?.data.source?.document_id ?? null;
   const name = profile.data?.company.company_name ?? current?.data.company_name ?? ticker;
@@ -71,6 +73,12 @@ function Company({ market, ticker }: { market: MarketId; ticker: string }) {
     // Drop ?doc= so the page shows the newest result when this run finishes
     router.replace(companyHref(market, ticker), { scroll: false });
     window.scrollTo({ top: 0 });
+    heading.current?.focus({ preventScroll: true }); // the pressed button goes away
+  }
+
+  function stopRun() {
+    stop(market, ticker);
+    heading.current?.focus({ preventScroll: true });
   }
 
   function openClaim(id: string | null) {
@@ -80,6 +88,8 @@ function Company({ market, ticker }: { market: MarketId; ticker: string }) {
     if (wide && view === "claims") router.replace(href, { scroll: false });
     else router.push(href, { scroll: false });
     if (!wide || view !== "claims") tabs.current?.scrollIntoView();
+    // Coming from the score, the pressed link goes away
+    if (view !== "claims") tabs.current?.querySelector<HTMLElement>("#tab-claims")?.focus({ preventScroll: true });
   }
 
   const showPicker = !running && (!current || choosing);
@@ -88,7 +98,9 @@ function Company({ market, ticker }: { market: MarketId; ticker: string }) {
     <div className="pt-10">
       <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
         <div className="min-w-0">
-          <h1 className="text-3xl leading-tight font-bold break-words sm:text-4xl">{name}</h1>
+          <h1 ref={heading} tabIndex={-1} className="text-3xl leading-tight font-bold break-words outline-none sm:text-4xl">
+            {name}
+          </h1>
           <p className="mt-2 text-lg text-ink-soft">
             {ticker}, {MARKETS[market].exchange}
           </p>
@@ -104,7 +116,7 @@ function Company({ market, ticker }: { market: MarketId; ticker: string }) {
       {!ready || (profile.status === "loading" && !current) ? <Loading>Looking up {ticker}</Loading> : null}
 
       {running ? (
-        <Progress startedAt={run.startedAt} onStop={() => stop(market, ticker)} />
+        <Progress startedAt={run.startedAt} onStop={stopRun} />
       ) : run?.status === "error" ? (
         <div className="mt-8">
           <ErrorNote error={run.error} onRetry={needsLink(run.error) ? undefined : () => assessReport(run.report)} />
@@ -134,7 +146,17 @@ function Company({ market, ticker }: { market: MarketId; ticker: string }) {
             Choose a report to read
           </h2>
           {profile.data.market === "gh_gse" ? (
-            <GseReports documents={profile.data.documents} saved={results} busy={running} onAssess={assessReport} />
+            <GseReports
+              documents={profile.data.documents}
+              saved={results}
+              busy={running}
+              draft={draft}
+              onAssess={assessReport}
+              onAssessLink={(report) => {
+                setDraft(report);
+                assessReport(report);
+              }}
+            />
           ) : filing.status === "success" ? (
             <SecReport filing={filing.data.filing} saved={results} busy={running} onAssess={assessReport} />
           ) : filing.status === "error" ? (

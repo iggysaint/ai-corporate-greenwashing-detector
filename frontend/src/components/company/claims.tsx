@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AssessmentCategory, ClaimScoreDetail, EsgScoreBreakdown } from "@/lib/api/types";
 import { CLAIM_TYPE, CONFIDENCE, formatScore, formatSigned, humanize, pillarLabel, plural, VERDICT, VERDICTS } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -125,6 +125,18 @@ export function Claims({
   const [pillar, setPillar] = useState("");
   const [verdict, setVerdict] = useState<"" | AssessmentCategory>("");
   const claims = data.claim_scores;
+  const list = useRef<HTMLUListElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const last = useRef(selectedId);
+
+  // On phones the list and the open claim take turns, and what is hidden loses the keyboard's place: move it along.
+  // On wide screens nothing is hidden, so neither line does anything.
+  useEffect(() => {
+    const before = last.current;
+    last.current = selectedId;
+    if (selectedId && !before) back.current?.focus({ preventScroll: true });
+    if (before && !selectedId) list.current?.querySelector<HTMLElement>(`[data-claim="${CSS.escape(before)}"]`)?.focus();
+  }, [selectedId]);
 
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -172,13 +184,14 @@ export function Claims({
         <p role="status" className="mt-3 text-sm text-ink-soft">
           {shown.length === claims.length ? plural(claims.length, "claim") : `${shown.length} of ${plural(claims.length, "claim")}`}, heaviest first
         </p>
-        <ul className="mt-2 border-t border-ink lg:max-h-[70vh] lg:overflow-y-auto">
+        <ul ref={list} className="mt-2 border-t border-ink lg:max-h-[70vh] lg:overflow-y-auto">
           {shown.map((c) => {
             const current = detail?.claim_id === c.claim_id;
             return (
               <li key={c.claim_id} className="border-b border-desk-deep">
                 <button
                   type="button"
+                  data-claim={c.claim_id}
                   aria-current={current ? "true" : undefined}
                   onClick={() => onSelect(c.claim_id)}
                   className={cn("flex w-full gap-3 px-3 py-3 text-left hover:bg-desk focus-visible:-outline-offset-2", current && "lg:bg-desk")}
@@ -211,7 +224,7 @@ export function Claims({
         ) : null}
       </section>
       <div className={cn("min-w-0", !chosen && "hidden lg:block")}>
-        <Button variant="quiet" className="mb-3 px-0 lg:hidden" onClick={() => onSelect(null)}>
+        <Button ref={back} variant="quiet" className="mb-3 px-0 lg:hidden" onClick={() => onSelect(null)}>
           Back to all claims
         </Button>
         {detail ? <ClaimDetail key={detail.claim_id} claim={detail} documentUrl={data.source?.url ?? null} /> : null}

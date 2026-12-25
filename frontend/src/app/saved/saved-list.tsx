@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DOCUMENT_TYPE, fewClaims, formatDate, formatScore, MARKETS, plural } from "@/lib/format";
 import { companyHref } from "@/lib/links";
 import { MAX_SAVED } from "@/lib/library";
@@ -11,6 +11,8 @@ import { useWorkspace } from "@/components/workspace";
 export function SavedList() {
   const { ready, saved, remove, clear } = useWorkspace();
   const [confirming, setConfirming] = useState(false);
+  // Next.js keeps this page as it was when the user leaves it. "Remove all" must not still be one click away on return
+  useEffect(() => () => setConfirming(false), []);
   if (!ready) return <Loading>Opening your saved results</Loading>;
   if (saved.length === 0) {
     return (

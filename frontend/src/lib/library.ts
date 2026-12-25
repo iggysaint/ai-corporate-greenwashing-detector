@@ -19,10 +19,13 @@ export function resultId(data: EsgScoreBreakdown): string {
   return `${data.market}:${data.ticker}:${data.source?.document_id ?? "unknown"}`;
 }
 
+/** What was read. A document's id changes when its year or type gets another label; its address doesn't. */
+const addressOf = (data: EsgScoreBreakdown) => `${data.market}:${data.ticker}:${data.source?.url || resultId(data)}`;
+
 /** Newest first; assessing the same document again replaces its earlier entry. */
 export function addResult(list: SavedResult[], data: EsgScoreBreakdown, savedAt: string): SavedResult[] {
   const id = resultId(data);
-  return [{ id, savedAt, data }, ...list.filter((r) => r.id !== id)].slice(0, MAX_SAVED);
+  return [{ id, savedAt, data }, ...list.filter((r) => r.id !== id && addressOf(r.data) !== addressOf(data))].slice(0, MAX_SAVED);
 }
 
 export function resultsFor(list: SavedResult[], market: MarketId, ticker: string): SavedResult[] {

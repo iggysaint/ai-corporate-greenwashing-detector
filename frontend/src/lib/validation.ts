@@ -37,7 +37,6 @@ const MAX_URL_LENGTH = 2048;
 export function validateReportUrl(raw: string): ValidationResult {
   const value = raw.trim();
   if (!value) return { ok: false, error: "Enter the public URL of an annual or sustainability report." };
-  if (value.length > MAX_URL_LENGTH) return { ok: false, error: "URL is too long." };
   let parsed: URL;
   try {
     parsed = new URL(value);
@@ -53,15 +52,22 @@ export function validateReportUrl(raw: string): ValidationResult {
   if (!parsed.hostname.includes(".")) {
     return { ok: false, error: "Use a publicly reachable host name." };
   }
-  return { ok: true, value };
+  // Accents and other scripts take up to nine times their length in an address, so what counts is the encoded one
+  if (parsed.href.length > MAX_URL_LENGTH) {
+    return { ok: false, error: "This link is too long. Look for a shorter link to the same report." };
+  }
+  return { ok: true, value: parsed.href };
 }
 
-/** Reporting period is free text on the backend (e.g. "2024", "FY2024"); keep it short and printable. */
+/** The year a report covers: 2024, FY2024, or two years in a row such as 2023/24. Spaces are ignored. */
 export function validateReportingPeriod(raw: string): ValidationResult {
-  const value = raw.trim();
+  const value = raw.replace(/\s+/g, "").toUpperCase();
   if (!value) return { ok: true, value: "" };
-  if (value.length > 20 || !/^[\w\s./-]+$/.test(value)) {
-    return { ok: false, error: "Use a short period label such as 2024 or FY2024." };
+  const [, first, second] = /^(?:FY)?(\d{4})(?:[/-](\d{4}|\d{2}))?$/.exec(value) ?? [];
+  const from = Number(first);
+  // Reports can be named after a financial year that ends next year
+  if (!first || from < 1990 || from > new Date().getFullYear() + 1 || (second && !String(from + 1).endsWith(second))) {
+    return { ok: false, error: "Enter the year the report covers, such as 2024, FY2024 or 2023/24." };
   }
   return { ok: true, value };
 }

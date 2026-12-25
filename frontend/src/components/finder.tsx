@@ -31,8 +31,14 @@ export function Finder() {
       .sort((a, b) => Number(ready.has(b.ticker)) - Number(ready.has(a.ticker)) || a.company_name.localeCompare(b.company_name));
   }, [list.data, text, ready]);
 
-  function open(raw: string) {
-    const result = validateTicker(raw, market);
+  function open() {
+    const typed = text.trim().toLowerCase();
+    const exact = matches.find((c) => c.ticker.toLowerCase() === typed || c.company_name.toLowerCase() === typed);
+    if (ghana && typed && !exact && matches.length > 1) {
+      setError(`${matches.length} companies match. Pick one from the list.`);
+      return;
+    }
+    const result = validateTicker(ghana ? (exact ?? matches[0])?.ticker ?? text : text, market);
     if (result.ok) router.push(companyHref(market, result.value));
     else setError(result.error);
   }
@@ -43,7 +49,7 @@ export function Finder() {
       className="mt-8"
       onSubmit={(e) => {
         e.preventDefault();
-        open(ghana && matches.length === 1 ? matches[0].ticker : text);
+        open();
       }}
     >
       <fieldset>
@@ -64,7 +70,6 @@ export function Finder() {
                 checked={market === m}
                 onChange={() => {
                   setMarket(m);
-                  setText("");
                   setError(null);
                 }}
               />
