@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ClaimScoreDetail, EsgScoreBreakdown } from "@/lib/api/types";
-import { CONFIDENCE, formatPercent, formatScore, humanize, pillarLabel, PILLARS, plural, VERDICT, VERDICTS } from "@/lib/format";
+import { CONFIDENCE, fewClaims, formatPercent, formatScore, humanize, pillarLabel, PILLARS, plural, VERDICT, VERDICTS } from "@/lib/format";
 import { companyHref } from "@/lib/links";
 import { Ruler } from "../ruler";
 import { textLink, VerdictMark } from "../ui";
@@ -35,6 +35,7 @@ function headline(d: EsgScoreBreakdown): string {
 
 export function Score({ data, onSelectClaim }: { data: EsgScoreBreakdown; onSelectClaim: (id: string) => void }) {
   const score = formatScore(data.esg_integrity_score);
+  const few = fewClaims(data);
   const doc = data.source?.document_id;
   const claimHref = (id: string) => companyHref(data.market, data.ticker, { doc, view: "claims", claim: id });
   const counts: Record<string, number> = {};
@@ -62,6 +63,11 @@ export function Score({ data, onSelectClaim }: { data: EsgScoreBreakdown; onSele
             <p className="mt-2">
               A score needs at least {data.methodology_details?.min_assessable_claims ?? 3} claims that can be checked, and related evidence for at least{" "}
               {data.methodology_details?.min_evidence_coverage ?? 50}% of the claims. This is a gap in the evidence, not a low score.
+            </p>
+          ) : null}
+          {few !== null ? (
+            <p className="mt-2 font-semibold text-unsub">
+              This score rests on only {plural(few, "claim")}, so a single claim can change it a lot. Treat it with caution.
             </p>
           ) : null}
           <p className="mt-2 text-sm text-ink-soft">{data.disclaimer}</p>

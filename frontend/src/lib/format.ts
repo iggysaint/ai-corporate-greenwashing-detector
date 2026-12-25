@@ -1,4 +1,4 @@
-import type { AssessmentCategory, ConfidenceLevel, DocumentSourceType, MarketId, PillarKey } from "./api/types";
+import type { AssessmentCategory, ConfidenceLevel, DocumentSourceType, EsgScoreBreakdown, MarketId, PillarKey } from "./api/types";
 
 export const MARKETS: Record<MarketId, { name: string; exchange: string }> = {
   us_sec: { name: "United States", exchange: "US market (SEC filings)" },
@@ -90,6 +90,16 @@ export function humanize(value: string): string {
 export function formatScore(value: number | null | undefined): string | null {
   if (value === null || value === undefined || Number.isNaN(value)) return null;
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+/** Below this many scored claims, one claim can change the score a lot. */
+export const FEW_CLAIMS = 10;
+
+/** How many claims a score rests on, when that is few enough to need a warning. Otherwise null. */
+export function fewClaims(d: EsgScoreBreakdown): number | null {
+  if (formatScore(d.esg_integrity_score) === null) return null;
+  const scored = d.claim_scores.filter((c) => c.assessment !== "insufficient_evidence" && c.category_group.toLowerCase() in PILLAR_LABEL).length;
+  return scored < FEW_CLAIMS ? scored : null;
 }
 
 export function formatPercent(value: number | null | undefined): string | null {

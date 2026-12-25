@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Verdict } from "@/components/ui";
 import type { AssessmentCategory } from "@/lib/api/types";
-import { VERDICT, VERDICTS } from "@/lib/format";
+import { FEW_CLAIMS, VERDICT, VERDICTS } from "@/lib/format";
 
 export const metadata: Metadata = { title: "How the score works" };
 
@@ -216,6 +216,10 @@ export default function MethodologyPage() {
               An overall score needs at least 3 claims that can be checked, and related evidence for at least half of all the claims found.
               Otherwise you&apos;ll see &ldquo;Not enough data&rdquo;, because a number resting on a few claims would mislead. A pillar with
               nothing to check shows &ldquo;No score&rdquo;. Neither is ever shown as zero, because a gap in the data isn&apos;t a failing.
+            </p>
+            <p>
+              A score that rests on fewer than {FEW_CLAIMS} claims comes with a warning, because a single claim can change it a lot. The warning
+              doesn&apos;t change the score.
             </p>
           </Section>
 

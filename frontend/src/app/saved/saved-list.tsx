@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { DOCUMENT_TYPE, formatDate, formatScore, MARKETS, plural } from "@/lib/format";
+import { DOCUMENT_TYPE, fewClaims, formatDate, formatScore, MARKETS, plural } from "@/lib/format";
 import { companyHref } from "@/lib/links";
 import { MAX_SAVED } from "@/lib/library";
 import { Button, ButtonLink, Loading, textLink } from "@/components/ui";
@@ -45,6 +45,7 @@ export function SavedList() {
                   {plural(data.claim_scores.length, "claim")}, assessed {formatDate(r.savedAt)}
                   {data.source?.origin === "user_submitted" ? ". Unverified link you supplied" : ""}
                 </p>
+                {fewClaims(data) !== null ? <p className="text-sm font-semibold text-unsub">Few claims, so treat this score with caution</p> : null}
               </div>
               <Button variant="quiet" className="justify-start px-0" onClick={() => remove(r.id)} aria-label={`Remove ${data.company_name}, ${data.reporting_period ?? "year not stated"}`}>
                 Remove
